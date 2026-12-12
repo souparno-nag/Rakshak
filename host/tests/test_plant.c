@@ -102,7 +102,7 @@ int main(void)
 
     /* Pilot: at the start INATTENTIVE aims for 57 km/h (60 limit), and slows for the 75 km/h curve ahead. */
     {
-        rk_pilot_in_t pi = { RK_PILOT_INATTENTIVE, 0.0, 650.0, 0, 0.0, 0, 0.0 };
+        rk_pilot_in_t pi = { RK_PILOT_INATTENTIVE, 0.0, 650.0, 0, 0.0, 0, 0.0, 0, -1.0 };
         expect(fabs(rk_pilot_target(&pi) - 57.0 * RK_KMH) < 1e-9, "target 57 km/h at the start");
         pi.front_m = 2000.0;
         expect(fabs(rk_pilot_target(&pi) - 107.0 * RK_KMH) < 1e-9, "target 107 km/h on the 110 stretch");

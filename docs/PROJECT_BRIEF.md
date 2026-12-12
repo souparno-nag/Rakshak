@@ -715,7 +715,7 @@ These are model results. The QNX runs will differ by a few metres (odometry unce
 
 | Model | Behaviour |
 |---|---|
-| OBEY | Drives to min(MRSP_here, v_perm from channel A's status) − 3 km/h and stops at targets |
+| OBEY | Drives to min(MRSP_here − 3 km/h, v_perm from channel A's status − 5 km/h). Plans every speed drop and the stop at a red signal as the indication curve does (braking 0.5 m/s² and a lead of 17.5 s, which T_BS + T_DRIVER + T_INDICATION need), stops 25 m short, and brakes at once when channel A reports IndS or worse (found by running `normal`: a 0.4 m/s² comfort plan starts after the indication and ended in SB and EB before the 75 km/h curve) |
 | INATTENTIVE | Obeys speed limits, ignores signals, never brakes. After an intervention the throttle stays up, so traction lockout persists |
 | OVERSPEED | Holds 110 km/h and ignores speed limits |
 | AGGRESSIVE (N1) | Drives like OBEY up to a defective signal and stops there; after 5 s presses OVERRIDE; then aims for 60 km/h whatever the ceiling |
@@ -730,10 +730,10 @@ These are model results. The QNX runs will differ by a few metres (odometry unce
 
 | Name | Setup | Injected | Expected |
 |---|---|---|---|
-| `normal` | T0 start, all automatic, OBEY | n/a | No SB or EB; stops before S6 (about 7 min) |
+| `normal` | T0 start, all automatic, OBEY | n/a | No SB or EB; stops before S6 (about 10 min) |
 | `spad` | T0 start, S2 forced RED, INATTENTIVE | n/a | IndS, OvS, WaS, then SB; stops before 3,000 m; no EB |
 | `spad_sbfail` | as `spad` | `sb_fail` from t = 0 | EB at EBI; stops before 3,000 m |
-| `curve_overspeed` | Start at the 2,000 m tag, OVERSPEED | n/a | SB before 4,200; released below permitted speed; ≤ 80 km/h at 4,200 |
+| `curve_overspeed` | Start at the 2,000 m tag, OVERSPEED | n/a | SB before 4,200; released below permitted speed; ≤ 80 km/h at 4,200. The run ends at 150 s (it would otherwise go on to S6) |
 | `radio_loss` | T0, S3 forced RED, OBEY | radio off from t = 60 to 80 s | SB from about t = 66 s to standstill; ACK; continues; stops at S3 |
 | `base` | T0, S2 forced RED, OBEY | faults from the scripts | Used by the M3 and M4 fault runs |
 | `campaign` | T0, S1 forced RED, HOLD (train stays still) | `fault_campaign.sh` | Every injected fault latches EB; auto-ACK releases it |

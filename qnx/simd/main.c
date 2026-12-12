@@ -178,7 +178,8 @@ int main(int argc, char **argv)
     int status_ok = 0, a_status = 0, a_mode = 0, a_cmd = 0;
     double standstill_s = 0.0, last_ack_s = -100.0;
     int ever_moved = 0;
-    uint32_t dmi_ack_prev = 0, dmi_sos_prev = 0, dmi_ovr_prev = 0;
+    uint32_t dmi_ack_prev = 0, dmi_sos_prev = 0, dmi_ovr_prev = 0, fault_ack_prev = 0;
+    int fault_ack_valid = 0;
     int dmi_prev_valid = 0;
     double max_v = 0.0;
     double first_i = -1, first_w = -1, first_sb = -1, first_eb = -1;
@@ -288,11 +289,21 @@ int main(int argc, char **argv)
         }
         rk_fault_t flt;
         memset(&flt, 0, sizeof flt);
+        int fault_ok = 0;
         if (in.have_fault) {
             const rk_fault_shm_t *fs = in.fault.p;
             if (rk_sl_read(&fs->sl, &fs->d, &flt, sizeof flt) != 0) {
                 memset(&flt, 0, sizeof flt);
+            } else {
+                fault_ok = 1;
             }
+        }
+        if (fault_ok) {   /* ACK presses from scripts (faultctl ack) take the same path as the DMI's */
+            if (fault_ack_valid) {
+                w.ack_seq += flt.ack_cnt - fault_ack_prev;
+            }
+            fault_ack_prev = flt.ack_cnt;
+            fault_ack_valid = 1;
         }
         int sb_fail = flt.sb_fail || (sc->sb_fail_from_s >= 0.0 && t_s >= sc->sb_fail_from_s);
 
@@ -329,7 +340,7 @@ int main(int argc, char **argv)
         }
 
         /* ---- 3. pilot ---- */
-        rk_pilot_in_t pin = { model, plant.v_mps, plant.front_m, status_ok, v_perm_a, dmi.notch, dmi.handle };
+        rk_pilot_in_t pin = { model, plant.v_mps, plant.front_m, status_ok, v_perm_a, dmi.notch, dmi.handle, a_status, eoa_m };
         rk_pilot_step(&pin, &pout);
         if (model != RK_PILOT_MANUAL && !no_brake && plant.v_mps == 0.0 && brake_state == RK_BRK_EB_LATCHED) {
             pout.notch = 0;   /* standing with the EB latched (mission start, recovery): the pilot waits with the throttle closed */

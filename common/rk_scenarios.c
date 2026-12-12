@@ -16,6 +16,9 @@ static const rk_scenario_t scenarios[] = {
     { "base", 0, RK_PILOT_OBEY, { [S(2)] = RK_ASPECT_RED }, NA, NA, NA, 1.0, 0, 600.0, 1u },
     /* campaign: S1 forced RED, HOLD: the train stays still while faults are injected */
     { "campaign", 0, RK_PILOT_HOLD, { [S(1)] = RK_ASPECT_RED }, NA, NA, NA, 1.0, 0, 3600.0, 1u },
+    /* curve_overspeed: start on the 2,000 m tag (index 2), OVERSPEED holds 110 km/h; SB before the 75 km/h curve at 4,200 m.
+     * The run ends at 150 s, well after the curve (it would otherwise go on to S6). */
+    { "curve_overspeed", 2, RK_PILOT_OVERSPEED, { 0 }, NA, NA, NA, 1.0, 0, 150.0, 1u },
     /* radio_loss: S3 forced RED, OBEY, radio off from t = 60 to 80 s */
     { "radio_loss", 0, RK_PILOT_OBEY, { [S(3)] = RK_ASPECT_RED }, NA, 60.0, 80.0, 1.0, 0, 900.0, 1u },
 };

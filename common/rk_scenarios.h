@@ -1,5 +1,5 @@
 /* Scenarios (brief section 11.5), selected with -s name in simd and trackd.
- * M2 defines normal, spad, spad_sbfail, base, campaign and radio_loss; the others come with their features. */
+ * M2 defines normal, spad, spad_sbfail, base, campaign and radio_loss; M5 adds curve_overspeed; the others come with their features. */
 #pragma once
 #include "rk_msgs.h"
 #include "rk_track_line1.h"

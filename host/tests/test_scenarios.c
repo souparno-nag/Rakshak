@@ -1,0 +1,189 @@
+/* Closed-loop scenario tests on the host: the pilot models (qnx/simd/pilot.c), the plant (plant.c), one libatp channel and a
+ * mini braked, stepped at 50 ms per cycle much faster than real time. They check the behaviour brief section 11.5 expects of
+ * `normal`, `base`, `spad`, `spad_sbfail`, `curve_overspeed` and `radio_loss` before the same runs are made on the VM
+ * (scripts/run_scenarios.sh). TRACE=<scenario> [TRACE_FROM=<m>] prints a line per second of that run. Differences from the VM: one channel (the other is identical by P3), tacho noise from a different
+ * generator, the pilot decides every 50 ms rather than every 10 ms, braked starts in RUN. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "atp_world.h"
+#include "pilot.h"
+#include "rk_scenarios.h"
+
+#define KMH RK_KMH
+static const rk_trackdb_t *DB;
+static rk_atp_state_t S;   /* ~1.6 MB: static */
+static tw_t W;
+
+static int g_fail, g_checks;
+#define CHECK(cond, ...)                              \
+    do {                                              \
+        g_checks++;                                   \
+        if (!(cond)) {                                \
+            g_fail++;                                 \
+            printf("  FAIL (line %d): ", __LINE__);   \
+            printf(__VA_ARGS__);                      \
+            printf("\n");                             \
+        }                                             \
+    } while (0)
+
+typedef struct {
+    double stop_m, eoa_m, max_kmh, v_at_4200_kmh;
+    double first_i, first_w, first_sb, first_eb;      /* positions, -1 = never */
+    double first_sb_t, last_sb_t;
+    int    sb_cycles, eb_cycles, spads, restarted_after_stop;
+    double end_t;
+} result_t;
+
+static uint64_t rng = 88172645463325252ull;
+static double rnd(void)
+{
+    rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+    return (double)(rng >> 11) / 9007199254740992.0;
+}
+static double gauss(void) { double s = 0; for (int i = 0; i < 12; i++) { s += rnd(); } return s - 6.0; }
+
+/* trackd's aspects (brief 11.1): S6 back to S1, forced aspects win. */
+static void aspects(const rk_scenario_t *sc, int asp[RK_L1_N_SIG])
+{
+    asp[RK_L1_N_SIG - 1] = RK_ASPECT_RED;
+    for (int i = RK_L1_N_SIG - 2; i >= 0; i--) {
+        if (sc->forced_aspect[i] != 0) { asp[i] = sc->forced_aspect[i]; }
+        else if (asp[i + 1] == RK_ASPECT_RED || asp[i + 1] == RK_ASPECT_UNKNOWN) { asp[i] = RK_ASPECT_YELLOW; }
+        else if (asp[i + 1] == RK_ASPECT_YELLOW) { asp[i] = RK_ASPECT_DYELLOW; }
+        else { asp[i] = RK_ASPECT_GREEN; }
+    }
+}
+
+static result_t run_scenario(const char *name)
+{
+    const rk_scenario_t *sc = rk_scenario_find(name);
+    result_t r;
+    memset(&r, 0, sizeof r);
+    r.first_i = r.first_w = r.first_sb = r.first_eb = -1;
+    r.first_sb_t = r.last_sb_t = -1;
+    if (sc == NULL) { CHECK(0, "unknown scenario %s", name); return r; }
+    rng = 88172645463325252ull + sc->seed;
+    tw_init(&W, sc->start_tag, rk_l1_tag_pos[sc->start_tag], 0.0);
+    W.closed_loop = 1;
+    W.with_resistance = 1;
+    W.sb_fail = sc->sb_fail_from_s == 0.0;
+    int asp[RK_L1_N_SIG];
+    aspects(sc, asp);
+    memcpy(W.aspect, asp, sizeof asp);
+    r.eoa_m = rk_l1_sig_pos[RK_L1_N_SIG - 1];
+    for (int i = 0; i < RK_L1_N_SIG; i++) {
+        if (rk_l1_sig_pos[i] > W.x && sc->forced_aspect[i] == RK_ASPECT_RED) { r.eoa_m = rk_l1_sig_pos[i]; break; }
+    }
+    rk_frame_t f0;
+    tw_next_frame(&W, &f0);
+    rk_atp_init(&S);
+    rk_atp_state_from_frame(&S, &f0, DB);
+
+    rk_pilot_out_t po;
+    memset(&po, 0, sizeof po);
+    rk_pilot_in_t pin = { sc->pilot, 0, W.x, 1, 0, 0, 0.0, 0, r.eoa_m };
+    double standstill_s = 0, last_ack_s = -100;
+    int ever_moved = 0, stopped_once = 0;
+    uint32_t sig_passed = 0;
+    double prev_x = W.x;
+    for (int cyc = 0; cyc < (int)(sc->timeout_s / RK_T_CYCLE_S); cyc++) {
+        double t = (double)(W.k) * RK_T_CYCLE_S;
+        if (sc->radio_off_from_s >= 0 && t >= sc->radio_off_from_s && t < sc->radio_off_to_s) { W.radio_on = 0; } else { W.radio_on = 1; }
+        W.sb_fail = sc->sb_fail_from_s >= 0 && t >= sc->sb_fail_from_s;
+        rk_frame_t f;
+        tw_next_frame(&W, &f);
+        if (W.v > 0.0) {                            /* tacho noise, as simd (the frame is sealed again) */
+            f.v_a_mps *= 1.0 + RK_TACHO_NOISE_SIGMA * gauss();
+            f.v_b_mps *= 1.0 + RK_TACHO_NOISE_SIGMA * gauss();
+        }
+        f.crc32 = rk_frame_crc(&f);
+        rk_vote_t v;
+        rk_atp_dbg_t d;
+        rk_atp_step(&S, &f, DB, &v, &d);
+        rk_atp_seal_vote(&v, 0, rk_atp_digest(&S, &v));
+        tw_apply_vote(&W, &v);
+
+        if (W.v > r.max_kmh * KMH) { r.max_kmh = W.v / KMH; }
+        if (W.v > 0) { ever_moved = 1; }
+        standstill_s = W.v == 0.0 ? standstill_s + RK_T_CYCLE_S : 0.0;
+        /* the pilot's auto-ACK (brief 11.4) */
+        int need_ack = W.brake_state == RK_BRK_EB_LATCHED || v.mode == RK_MODE_STANDBY || v.mode == RK_MODE_TRIP || v.cmd != RK_CMD_NONE;
+        if (sc->pilot != RK_PILOT_MANUAL && need_ack && standstill_s >= 2.0 && t - last_ack_s >= 3.0) { W.ack_seq++; last_ack_s = t; }
+        if (stopped_once && W.v > 1.0) { r.restarted_after_stop = 1; }
+        if (ever_moved && W.v == 0.0) { stopped_once = 1; }
+
+        pin.model = sc->pilot;
+        pin.v_mps = W.v;
+        pin.front_m = W.x;
+        pin.vperm_valid = 1;
+        pin.v_perm_mps = v.v_perm_mps;
+        pin.atp_status = (int)v.status;
+        rk_pilot_step(&pin, &po);
+        if (sc->pilot != RK_PILOT_MANUAL && W.v == 0.0 && W.brake_state == RK_BRK_EB_LATCHED) { po.notch = 0; }
+        W.pilot_notch = po.notch;
+        W.pilot_handle = po.handle;
+
+        if (r.first_i < 0 && v.status == RK_ST_INDS) { r.first_i = W.x; }
+        if (r.first_w < 0 && v.status == RK_ST_WAS) { r.first_w = W.x; }
+        if (W.applied == RK_CMD_SB) {
+            r.sb_cycles++;
+            if (r.first_sb < 0) { r.first_sb = W.x; r.first_sb_t = t; }
+            r.last_sb_t = t;
+        }
+        if (W.applied == RK_CMD_EB && ever_moved) {
+            r.eb_cycles++;
+            if (r.first_eb < 0) { r.first_eb = W.x; }
+        }
+        for (int i = 0; i < RK_L1_N_SIG; i++) {
+            if (!(sig_passed & (1u << i)) && rk_l1_sig_pos[i] > prev_x && rk_l1_sig_pos[i] <= W.x) {
+                sig_passed |= 1u << i;
+                if (asp[i] == RK_ASPECT_RED) { r.spads++; }
+            }
+        }
+        if (getenv("TRACE") && strcmp(name, getenv("TRACE")) == 0 && (W.k % 20) == 0 && W.x > atof(getenv("TRACE_FROM") ? getenv("TRACE_FROM") : "0"))
+            printf("    t=%.0f x=%.0f v=%.1f vperm=%.1f st=%u cmd=%u notch=%d handle=%.2f tgt=%.1f\n", t, W.x, W.v / KMH, v.v_perm_mps / KMH, v.status, v.cmd, po.notch, po.handle, po.v_target_mps / KMH);
+        if (prev_x < 4200.0 && W.x >= 4200.0) { r.v_at_4200_kmh = W.v / KMH; }
+        prev_x = W.x;
+        r.end_t = t;
+        if (W.x >= RK_L1_LENGTH_M || (ever_moved && standstill_s > 10.0 && W.x >= r.eoa_m - 300.0)) { break; }
+    }
+    r.stop_m = W.x;
+    printf("  %-16s end t=%.0fs stop %.1f m (EOA %.0f, margin %.1f) max %.1f km/h | I %.0f W %.0f SB %.0f EB %.0f | SB %d EB %d cycles, spads %d\n", name,
+           r.end_t, r.stop_m, r.eoa_m, r.eoa_m - r.stop_m, r.max_kmh, r.first_i, r.first_w, r.first_sb, r.first_eb, r.sb_cycles, r.eb_cycles, r.spads);
+    return r;
+}
+
+int main(void)
+{
+    DB = rk_l1_trackdb();
+    printf("closed-loop scenarios (host, one channel, tacho noise)\n");
+
+    result_t n = run_scenario("normal");
+    CHECK(n.sb_cycles == 0 && n.eb_cycles == 0, "normal: no SB or EB (SB %d, EB %d cycles)", n.sb_cycles, n.eb_cycles);
+    CHECK(n.stop_m < n.eoa_m && n.stop_m > n.eoa_m - 400.0 && n.spads == 0, "normal: stops before S6 and close to it (%.1f m)", n.stop_m);
+    CHECK(n.end_t < 900.0, "normal: finishes within the scenario timeout (%.0f s)", n.end_t);
+
+    result_t b = run_scenario("base");
+    CHECK(b.sb_cycles == 0 && b.eb_cycles == 0 && b.stop_m < b.eoa_m && b.spads == 0, "base: OBEY stops before S2 with no SB or EB");
+
+    result_t s = run_scenario("spad");
+    CHECK(s.first_i > 0 && s.first_w > 0 && s.first_sb > 0 && s.first_i < s.first_w && s.first_w <= s.first_sb, "spad: I, W, SB in order");
+    CHECK(s.first_eb < 0 && s.stop_m < s.eoa_m && s.spads == 0, "spad: no EB, stops before S2 (%.1f m)", s.stop_m);
+
+    result_t sf = run_scenario("spad_sbfail");
+    CHECK(sf.first_eb > 0 && sf.stop_m < sf.eoa_m && sf.spads == 0, "spad_sbfail: EB at the EBI, stops before S2 (%.1f m)", sf.stop_m);
+
+    result_t c = run_scenario("curve_overspeed");
+    CHECK(c.first_sb > 0 && c.first_sb < 4200.0, "curve_overspeed: SB before 4,200 m (%.0f)", c.first_sb);
+    CHECK(c.v_at_4200_kmh > 0 && c.v_at_4200_kmh <= 80.0, "curve_overspeed: at most 80 km/h at 4,200 m (%.1f)", c.v_at_4200_kmh);
+    CHECK(c.first_eb < 0, "curve_overspeed: no EB");
+
+    result_t rl = run_scenario("radio_loss");
+    CHECK(rl.first_sb_t >= 64.0 && rl.first_sb_t <= 70.0, "radio_loss: SB from about t=66 s (%.1f)", rl.first_sb_t);
+    CHECK(rl.restarted_after_stop && rl.stop_m < rl.eoa_m && rl.spads == 0, "radio_loss: stops, continues after the ACK, stops before S3 (%.1f m)", rl.stop_m);
+
+    printf("%d checks, %d failures\n%s\n", g_checks, g_fail, g_fail == 0 ? "PASS" : "FAIL");
+    return g_fail == 0 ? 0 : 1;
+}

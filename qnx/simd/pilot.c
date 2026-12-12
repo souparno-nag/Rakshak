@@ -3,11 +3,29 @@
 #include "rk_params.h"
 #include "rk_track_line1.h"
 
-#define MARGIN      (3.0 * RK_KMH)
-#define COMFORT_DEC 0.4
+#define MARGIN      (3.0 * RK_KMH)        /* under the speed limit */
+#define PERM_MARGIN (5.0 * RK_KMH)        /* under the permitted speed (the P curve) that OBEY follows */
+#define IND_BRAKE   1.2                   /* m/s below the current speed that OBEY asks for once the indication has come */
 #define LOOKAHEAD_M 6000.0
+#define STOP_SHORT_M 25.0                 /* OBEY aims to stop this far before a red signal */
+/* OBEY plans like the indication curve: to lose speed it needs distance for the braking (A_PLAN) and for the time the
+ * curve allows the pilot to react: T_BS + T_DRIVER + T_INDICATION (about 17 s), here a little more. */
+#define A_PLAN      0.5
+#define T_LEAD_S    17.5
+/* Comfortable decel of the other models (INATTENTIVE and OVERSPEED obey only the limits and brake for speed drops). */
+#define COMFORT_DEC 0.4
 
 static double fmin2(double a, double b) { return a < b ? a : b; }
+
+/* Highest speed at distance d (m) before a point where the speed must be vt (m/s): v = -a*T + sqrt((a*T)^2 + vt^2 + 2*a*d). */
+static double plan_speed(double vt, double d)
+{
+    double at = A_PLAN * T_LEAD_S;
+    if (d < 0.0) {
+        d = 0.0;
+    }
+    return -at + sqrt(at * at + vt * vt + 2.0 * A_PLAN * d);
+}
 
 double rk_pilot_target(const rk_pilot_in_t *in)
 {
@@ -21,11 +39,15 @@ double rk_pilot_target(const rk_pilot_in_t *in)
         double b = rk_l1_seg[i].from_m;
         if (b > in->front_m && b - in->front_m < LOOKAHEAD_M && rk_l1_seg[i].v_mps < rk_l1_seg[i - 1].v_mps) {
             double vt = rk_l1_seg[i].v_mps - MARGIN;
-            tgt = fmin2(tgt, sqrt(vt * vt + 2.0 * COMFORT_DEC * (b - in->front_m)));
+            double d = b - in->front_m;
+            tgt = fmin2(tgt, in->model == RK_PILOT_OBEY ? plan_speed(vt, d) : sqrt(vt * vt + 2.0 * COMFORT_DEC * d));
         }
     }
+    if (in->model == RK_PILOT_OBEY && in->eoa_m > in->front_m - STOP_SHORT_M) {
+        tgt = fmin2(tgt, plan_speed(0.0, in->eoa_m - STOP_SHORT_M - in->front_m));
+    }
     if (in->model == RK_PILOT_OBEY && in->vperm_valid) {
-        tgt = fmin2(tgt, in->v_perm_mps - MARGIN);
+        tgt = fmin2(tgt, in->v_perm_mps - PERM_MARGIN);
     }
     return tgt < 0.0 ? 0.0 : tgt;
 }
@@ -51,6 +73,14 @@ void rk_pilot_step(const rk_pilot_in_t *in, rk_pilot_out_t *out)
         break;
     }
     double tgt = rk_pilot_target(in);
+    /* OBEY heeds the indication: when channel A says IndS or worse the pilot starts braking at once, before the permitted
+     * speed (the P curve, which lies later) is reached. */
+    if (in->model == RK_PILOT_OBEY && in->vperm_valid && in->atp_status >= RK_ST_INDS) {
+        tgt = fmin2(tgt, in->v_mps - IND_BRAKE);
+        if (tgt < 0.0) {
+            tgt = 0.0;
+        }
+    }
     double e = in->v_mps - tgt;
     out->v_target_mps = tgt;
     if (tgt <= 0.0 && in->v_mps < 0.5) {   /* asked to stand still: hold the brake */

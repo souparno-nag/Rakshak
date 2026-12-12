@@ -1,0 +1,20 @@
+#!/bin/sh
+# Fetch run logs from the target (TARGET and RAKSHAK_DIR from .env).  usage: fetch_logs.sh [run ...]
+# All of /tmp/rakshak/logs/<run>/ goes to build/runs/<run>/; the small evidence files (summary, braked and fault logs, run
+# notes, the braked status and the permission check) are also copied to docs/runs/<run>/ so they can be committed.
+set -eu
+. "$(dirname "$0")/rk_env.sh"
+[ -n "${TARGET-}" ] || { echo "set TARGET in .env" >&2; exit 2; }
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+OPTS="-o BatchMode=yes -o ConnectTimeout=5"
+RUNS=${*:-$(ssh $OPTS "root@$TARGET" 'cd /tmp/rakshak/logs && for d in */; do [ -d "$d" ] && echo "${d%/}"; done')}
+mkdir -p "$ROOT/build/runs" "$ROOT/docs/runs"
+for r in $RUNS; do
+    rm -rf "$ROOT/build/runs/$r"
+    scp -q -r $OPTS "root@$TARGET:/tmp/rakshak/logs/$r" "$ROOT/build/runs/$r"
+    mkdir -p "$ROOT/docs/runs/$r"
+    for f in summary.csv braked.csv faults.csv campaign.csv run.meta braked_status.txt perm.txt; do
+        [ -f "$ROOT/build/runs/$r/$f" ] && cp "$ROOT/build/runs/$r/$f" "$ROOT/docs/runs/$r/"
+    done
+    echo "fetched $r"
+done

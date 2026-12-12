@@ -14,7 +14,7 @@ HBUILD   := build/host
 -include .env
 TARGET   ?=
 
-QNX_BINS := $(BUILD)/hello $(BUILD)/simd $(BUILD)/inputd $(BUILD)/braked $(BUILD)/atp $(BUILD)/trackd $(BUILD)/faultctl $(BUILD)/telemd
+QNX_BINS := $(BUILD)/hello $(BUILD)/simd $(BUILD)/inputd $(BUILD)/braked $(BUILD)/atp $(BUILD)/trackd $(BUILD)/faultctl $(BUILD)/telemd $(BUILD)/cpuhog
 QFLAGS   := $(CFLAGS) -D_QNX_SOURCE
 
 .PHONY: all qnx host-test qnx-test golden deploy clean
@@ -67,9 +67,13 @@ $(BUILD)/telemd: $(PROC_DEPS)
 	@mkdir -p $(BUILD)
 	$(QCC) $(QNX_VAR) $(QFLAGS) $(INC) -o $@ $(TELEMD_SRC) -lm -lslog2 -lsocket
 
+$(BUILD)/cpuhog: $(PROC_DEPS)
+	@mkdir -p $(BUILD)
+	$(QCC) $(QNX_VAR) $(QFLAGS) $(INC) -o $@ qnx/cpuhog/main.c common/rk_shm.c common/rk_crc32.c -lm -lslog2
+
 # ---- tests ----
 # All tests run on the host (host-test) and, built with qcc, on the VM (qnx-test).
-TESTS        := test_curves test_common test_plant test_atp
+TESTS        := test_curves test_common test_plant test_atp test_scenarios
 COMMON_SRC   := common/rk_crc32.c common/rk_shm.c common/rk_track_line1.c common/rk_scenarios.c
 PLANT_SRC    := qnx/simd/plant.c qnx/simd/pilot.c
 TEST_INC     := $(INC) -Iqnx/simd -Ilibatp
@@ -77,6 +81,7 @@ SRC_test_curves := host/tests/test_curves.c libcurves/curves.c
 SRC_test_common := host/tests/test_common.c $(COMMON_SRC)
 SRC_test_plant  := host/tests/test_plant.c $(PLANT_SRC) libcurves/curves.c $(COMMON_SRC)
 SRC_test_atp    := host/tests/test_atp.c libatp/atp.c libcurves/curves.c qnx/simd/plant.c $(COMMON_SRC)
+SRC_test_scenarios := host/tests/test_scenarios.c libatp/atp.c libcurves/curves.c $(PLANT_SRC) $(COMMON_SRC)
 TEST_DEPS    := $(wildcard common/*.h common/*.c libcurves/*.[ch] libatp/*.[ch] qnx/simd/*.[ch] host/tests/*.c host/tests/*.h)
 
 host-test: $(addprefix $(HBUILD)/,$(TESTS))
@@ -84,6 +89,7 @@ host-test: $(addprefix $(HBUILD)/,$(TESTS))
 	$(HBUILD)/test_common
 	$(HBUILD)/test_plant
 	$(HBUILD)/test_atp
+	$(HBUILD)/test_scenarios
 
 $(HBUILD)/test_%: $(TEST_DEPS)
 	@mkdir -p $(HBUILD)
@@ -96,6 +102,7 @@ qnx-test: $(addprefix $(QTEST)/,$(TESTS))
 	scripts/run_remote.sh tests/test_common
 	scripts/run_remote.sh tests/test_plant
 	scripts/run_remote.sh tests/test_atp
+	scripts/run_remote.sh tests/test_scenarios
 
 $(QTEST)/test_%: $(TEST_DEPS)
 	@mkdir -p $(QTEST)
