@@ -4,6 +4,11 @@
 QCC      ?= qcc
 QNX_VAR  ?= -Vgcc_ntox86_64
 CFLAGS   := -std=c11 -Wall -Wextra -Werror -O2 -ffp-contract=off
+INC      := -Icommon -Ilibcurves
+HCC      ?= gcc
+QTEST    := build/qnx-x86_64-tests
+GOLDEN   := host/tests/golden
+LIBCURVES := libcurves/curves.c libcurves/curves.h common/rk_params.h
 BUILD    := build/qnx-x86_64
 HBUILD   := build/host
 -include .env
@@ -21,15 +26,27 @@ $(BUILD)/hello: qnx/hello/hello.c
 	@mkdir -p $(BUILD)
 	$(QCC) $(QNX_VAR) $(CFLAGS) -o $@ $<
 
-# No portable libraries or tests exist yet (M0); these become real in later milestones.
-host-test:
-	@echo "host-test: no tests yet (M0)"
+# Host tests: libcurves against the golden vectors (host compiler).
+host-test: $(HBUILD)/test_curves
+	$(HBUILD)/test_curves $(GOLDEN)
 
-qnx-test:
-	@echo "qnx-test: no tests yet (M0)"
+$(HBUILD)/test_curves: host/tests/test_curves.c $(LIBCURVES)
+	@mkdir -p $(HBUILD)
+	$(HCC) $(CFLAGS) $(INC) -o $@ host/tests/test_curves.c libcurves/curves.c -lm
 
+# Same tests built with qcc, deployed (with the golden files) and run on the VM. Needs TARGET (see .env).
+qnx-test: $(QTEST)/test_curves
+	scripts/deploy.sh
+	scripts/run_remote.sh tests/test_curves tests/golden
+
+$(QTEST)/test_curves: host/tests/test_curves.c $(LIBCURVES)
+	@mkdir -p $(QTEST)
+	$(QCC) $(QNX_VAR) $(CFLAGS) $(INC) -o $@ host/tests/test_curves.c libcurves/curves.c -lm
+
+# Regenerate the golden vectors from the Python reference. Never edit them by hand.
 golden:
-	@echo "golden: no golden tests yet (M0)"
+	@mkdir -p $(GOLDEN)
+	python3 tools/curves_ref.py --golden $(GOLDEN)/curves_golden.csv
 
 deploy:
 	@test -n "$(TARGET)" || { echo "set TARGET in .env or: make deploy TARGET=<ip>"; exit 2; }
