@@ -1,0 +1,5 @@
+run=campaign_script
+scenario=campaign
+description=8 fault types x 10, supervised by script
+n=10
+supervisor=script

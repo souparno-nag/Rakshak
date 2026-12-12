@@ -211,7 +211,7 @@ departures in `docs/ARCHITECTURE.md` (M4).
 
 ```sh
 scripts/run_scenarios.sh [run ...]     # all runs (about an hour: the simulation runs at real time), logs to build/runs/, then docs/RESULTS.md
-scripts/fault_campaign.sh [N]          # 8 fault types x N (default 10) on the 'campaign' scenario; rewrites docs/RESULTS.md
+scripts/fault_campaign.sh [N]          # 8 fault types x N (default 10) on the 'campaign' scenario, under SLM (SUPERVISOR=script: start_dev.sh and the script restarts); rewrites docs/RESULTS.md
 scripts/fetch_logs.sh [run ...]        # copy /tmp/rakshak/logs/<run>/ from the target
 python3 tools/summarize_runs.py build/runs -o docs/RESULTS.md
 ```
@@ -225,7 +225,7 @@ reasons) and the campaign table; results are in frames, counts and metres only. 
 faultctl [-w] init | kill <name> | stall <name> <s> | corrupt <a|b> | radio on|off | sbfail on|off |
          slip a <pct> <s> | tagskip <first_id> <count> | ack | status [-b]
 cpuhog -p prio -C cpu-list -t seconds
-restart.sh braked|inputd|atp-a|atp-b|telemd|trackd      (starts a killed process as start_dev.sh did)
+restart.sh braked|inputd|atp-a|atp-b|telemd|trackd      (starts a killed process as start_dev.sh did; not needed under SLM)
 ```
 
 `-w` waits for braked (or the plant's fail-safe) to react and logs the frames it took. Every injection appends a line (frame k, monotonic time)
@@ -237,16 +237,25 @@ to `/tmp/rakshak/logs/faults.csv`. `make host-test` also runs `host/tests/test_s
 |---|---|
 | M1 `spad` | PASS: IndS, WaS, SB at 2,026 / 2,236 / 2,278 m, stop 88.5 m before S2, no EB |
 | M2 `spad_sbfail` | PASS: EB at 2,414 m, stop 148.4 m before S2 |
-| M3 2oo2 fail-safe | PASS. Kill a channel: same frame (0 frames); stall or corrupt: within 2 frames (100 ms), every one of 40 injections at exactly 2, because `braked` evaluates frame K when K+1 appears (§10.2); kill `inputd`: 3 frames; kill `braked`: 1 frame (the plant's fail-safe EB). All 80 campaign injections were detected and all 80 were released again by the pilot's ACK |
+| M3 2oo2 fail-safe | Launched with `start_dev.sh` and the script restarting what it kills: PASS. Kill a channel: same frame (0 frames); stall or corrupt: within 2 frames (100 ms), every one of 40 injections at exactly 2, because `braked` evaluates frame K when K+1 appears (§10.2); kill `inputd`: 3 frames; kill `braked`: 1 frame (the plant's fail-safe EB). All 80 campaign injections were detected and all 80 were released again by the pilot's ACK. **Under SLM (M6) the same campaign FAILS for two rows**, see below |
 | M4 isolation | PASS: telemd killed, cpuhog at 49 (no latch), cpuhog at 51 on one channel (TIMEOUT, EB, auto-ACK, stops 24 m before S2) |
 | M5 `radio_loss` | PASS (after a simd fix, below) |
-| M6 DMI | not automated (checked by hand in M4) |
-| M7 evidence | partial: permission demo PASS, slog2 logs collected, SLM restart not done (no `slm` in this image) |
+| M6 DMI | manual check (by hand in a browser in M4; no script can judge it) |
+| M7 evidence | PASS after M6: permission demo PASS, slog2 logs collected, SLM restarts a killed channel (20 of 20 kills in the campaign under SLM) |
 
 Found by running on the VM: (1) the OBEY pilot of the brief ended `normal` in SB and EB, so it now plans on the indication curve (see
 `docs/ARCHITECTURE.md`); (2) after a radio-timeout SB the train never moved again: the new permitted speed reached the pilot one tick before `braked`
 dropped the SB, the plant locked the traction out and the pilot never closed the throttle. OBEY and AGGRESSIVE now keep the throttle closed while Rakshak's
 command is applied; (3) the target's `sh` cannot use `|` in a `${var%%pattern}`, which silently emptied the first campaign.
+
+#### M6 results (VM, 12 Dec 2026; frames, counts and metres only; full tables in `docs/RESULTS.md`)
+
+| What | Result |
+|---|---|
+| `slm` on the VM | from the SDP, runs unchanged; its libraries are already in the image |
+| SLM against `start_dev.sh` (`scripts/rk_launch_compare.sh`) | all 7 processes: identical priority, policy, uid, gid, runmask and abilities (the CONNECTION ability on `inputd` only); started in the order braked, simd, trackd, atp A, atp B, inputd, telemd |
+| Campaign under SLM, the script restarts nothing | `kill atp-a` and `kill atp-b`: 20 of 20 detected the same frame, 20 of 20 started again by SLM (new pid, alive), 20 of 20 released again by the pilot's ACK. Stall and corrupt: 40 of 40 within 2 frames, as before |
+| Campaign under SLM, `kill inputd` and `kill braked` | **FAIL by the unchanged rule:** 0 of 10 and 1 of 10 latched. SLM starts the killed process again within about 2 ms (from slm's slog2 time stamps), before the detection thresholds of 150 ms (`inputd`) and 50 ms (`braked`). The restarted `braked` comes up with EB latched. The same two rows PASS (10 of 10, 3 and 1 frames) when the script restarts after `faultctl -w` has seen the reaction. Whether a masked kill counts as detected is for the project owner to decide; nothing was adjusted |
 
 ### Target directory
 
