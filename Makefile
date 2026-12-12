@@ -8,7 +8,7 @@ INC      := -Icommon -Ilibcurves
 HCC      ?= gcc
 QTEST    := build/qnx-x86_64-tests
 GOLDEN   := host/tests/golden
-LIBCURVES := libcurves/curves.c libcurves/curves.h common/rk_params.h
+
 BUILD    := build/qnx-x86_64
 HBUILD   := build/host
 -include .env
@@ -26,22 +26,36 @@ $(BUILD)/hello: qnx/hello/hello.c
 	@mkdir -p $(BUILD)
 	$(QCC) $(QNX_VAR) $(CFLAGS) -o $@ $<
 
-# Host tests: libcurves against the golden vectors (host compiler).
-host-test: $(HBUILD)/test_curves
-	$(HBUILD)/test_curves $(GOLDEN)
+# ---- tests ----
+# All tests run on the host (host-test) and, built with qcc, on the VM (qnx-test).
+TESTS        := test_curves test_common test_plant
+COMMON_SRC   := common/rk_crc32.c common/rk_shm.c common/rk_track_line1.c common/rk_scenarios.c
+PLANT_SRC    := qnx/simd/plant.c qnx/simd/pilot.c
+TEST_INC     := $(INC) -Iqnx/simd
+SRC_test_curves := host/tests/test_curves.c libcurves/curves.c
+SRC_test_common := host/tests/test_common.c $(COMMON_SRC)
+SRC_test_plant  := host/tests/test_plant.c $(PLANT_SRC) libcurves/curves.c $(COMMON_SRC)
+TEST_DEPS    := $(wildcard common/*.h common/*.c libcurves/*.[ch] qnx/simd/*.[ch] host/tests/*.c)
 
-$(HBUILD)/test_curves: host/tests/test_curves.c $(LIBCURVES)
+host-test: $(addprefix $(HBUILD)/,$(TESTS))
+	$(HBUILD)/test_curves $(GOLDEN)
+	$(HBUILD)/test_common
+	$(HBUILD)/test_plant
+
+$(HBUILD)/test_%: $(TEST_DEPS)
 	@mkdir -p $(HBUILD)
-	$(HCC) $(CFLAGS) $(INC) -o $@ host/tests/test_curves.c libcurves/curves.c -lm
+	$(HCC) $(CFLAGS) -pthread $(TEST_INC) -o $@ $(SRC_test_$*) -lm
 
 # Same tests built with qcc, deployed (with the golden files) and run on the VM. Needs TARGET (see .env).
-qnx-test: $(QTEST)/test_curves
+qnx-test: $(addprefix $(QTEST)/,$(TESTS))
 	scripts/deploy.sh
 	scripts/run_remote.sh tests/test_curves tests/golden
+	scripts/run_remote.sh tests/test_common
+	scripts/run_remote.sh tests/test_plant
 
-$(QTEST)/test_curves: host/tests/test_curves.c $(LIBCURVES)
+$(QTEST)/test_%: $(TEST_DEPS)
 	@mkdir -p $(QTEST)
-	$(QCC) $(QNX_VAR) $(CFLAGS) $(INC) -o $@ host/tests/test_curves.c libcurves/curves.c -lm
+	$(QCC) $(QNX_VAR) $(CFLAGS) $(TEST_INC) -o $@ $(SRC_test_$*) -lm
 
 # Regenerate the golden vectors from the Python reference. Never edit them by hand.
 golden:
