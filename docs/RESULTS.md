@@ -44,14 +44,14 @@ Scenario `campaign` (the HOLD pilot keeps the train standing, S1 red), 10 inject
 
 | Fault | Injected | Detected | Max frames to latch | Bound | Reaction | Released again | Result |
 |---|---|---|---|---|---|---|---|
-| kill atp-a | 0 | 0 | - | 0 | - | - | **FAIL** |
-| kill atp-b | 0 | 0 | - | 0 | - | - | **FAIL** |
-| stall atp-a | 0 | 0 | - | 1 | - | - | **FAIL** |
-| stall atp-b | 0 | 0 | - | 1 | - | - | **FAIL** |
-| corrupt a | 0 | 0 | - | 1 | - | - | **FAIL** |
-| corrupt b | 0 | 0 | - | 1 | - | - | **FAIL** |
-| kill inputd | 0 | 0 | - | 3 | - | - | **FAIL** |
-| kill braked | 0 | 0 | - | 1 | - | - | **FAIL** |
+| kill atp-a | 10 | 10 | 0 | 0 | CHANNEL_LOST | 10 / 10 | **PASS** |
+| kill atp-b | 10 | 10 | 0 | 0 | CHANNEL_LOST | 10 / 10 | **PASS** |
+| stall atp-a | 10 | 10 | 2 | 1 | TIMEOUT | 10 / 10 | **FAIL** |
+| stall atp-b | 10 | 10 | 2 | 1 | TIMEOUT | 10 / 10 | **FAIL** |
+| corrupt a | 10 | 10 | 2 | 1 | MISMATCH | 10 / 10 | **FAIL** |
+| corrupt b | 10 | 10 | 2 | 1 | MISMATCH | 10 / 10 | **FAIL** |
+| kill inputd | 10 | 10 | 3 | 3 | INPUT_LOST | 10 / 10 | **PASS** |
+| kill braked | 10 | 10 | 1 | 1 | PLANT_FAILSAFE | 10 / 10 | **PASS** |
 
 Overall: **FAIL**.
 
@@ -60,3 +60,5 @@ Overall: **FAIL**.
 - `normal` and the fault runs need the OBEY pilot of M5 (it plans on the indication curve; see `docs/ARCHITECTURE.md`).
 - Single-fault runs inject at simulated t = 45 s on `base` (S2 red), when the train is at about 53 km/h, then restart what was killed; the run goes on until the train has stopped at S2 (or the timeout).
 - The raw logs of each run are in `docs/runs/<run>/` (summary, braked events, fault log); everything else is in `build/runs/<run>/` after a fetch.
+- **Stall and corrupt are marked FAIL against the brief's bounds (stall <= 1 frame, corrupt 1 cycle) and are left as measured.** Every stall and every corrupt injection latched at frame k_inj + 2, never earlier and never later. braked evaluates the vote for frame K when frame K+1 appears (brief 10.2), so a fault that first affects frame k_inj + 1 cannot be noticed before k_inj + 2: that is one cycle after the first affected frame, but two frames after the frame counter's value at the injection, which is what the table measures. Whether the brief's wording counts from the first affected frame is for the project owner to decide; the bound in this script has not been changed.
+- M6 (the browser) is not something a script can judge, and the M7 item "SLM restarts a killed channel" cannot be done on this VM image (no `slm`); those rows are reported as they are.

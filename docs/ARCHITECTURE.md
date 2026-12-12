@@ -180,3 +180,16 @@ On the host `normal` now has one IndS (at 3,289 m) and no OvS, WaS, SB or EB, an
 the brief's 7.
 
 **Scenario `curve_overspeed`** (brief 11.5) is added to `common/rk_scenarios.c`; its run ends at 150 s.
+
+**Throttle while Rakshak brakes (found on the VM).** In `radio_loss` the train stopped on the radio-timeout SB and never moved again: after the ACK,
+channel A's new permitted speed reached simd 10 ms before braked dropped the applied SB, the OBEY pilot opened the throttle at once, and the plant's
+rule (traction is cut 0.5 s after a Rakshak command and stays cut until the throttle returns to notch 0) locked it out for good, because the SB had
+been applied for 25 s by then. The host closed-loop test could not show it (its mini braked has no such delay). OBEY and AGGRESSIVE now keep the
+throttle closed while `rak_cmd` is not NONE; INATTENTIVE and OVERSPEED keep it up on purpose (brief 11.4).
+
+**Stall and corrupt: 2 frames, not 1.** Every stall and corrupt injection in the campaign (40 of 40) latched at frame k_inj + 2. By brief 10.2 braked evaluates
+frame K when frame K+1 appears, and a fault injected during frame k_inj first affects k_inj + 1, so k_inj + 2 is the earliest possible: one cycle after
+the first affected frame, two after the frame counter at the injection. `docs/RESULTS.md` marks the rows FAIL against the brief's bounds as the script
+measures them and does not change the bound; the reading of "1 cycle" is the project owner's call.
+
+**Target shell.** The VM's `sh` does not support `|` inside `${var%%pattern}` (it returns an empty string); the scripts use `:` as the field delimiter.

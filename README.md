@@ -142,6 +142,23 @@ restart.sh braked|inputd|atp-a|atp-b|telemd|trackd      (starts a killed process
 `-w` waits for braked (or the plant's fail-safe) to react and logs the frames it took. Every injection appends a line (frame k, monotonic time)
 to `/tmp/rakshak/logs/faults.csv`. `make host-test` also runs `host/tests/test_scenarios.c`, a closed-loop run of the scenarios on the host.
 
+#### M5 results (VM, 12 Dec 2026; frames, counts and metres only; full table in `docs/RESULTS.md`)
+
+| Row of brief 4.1 | Result |
+|---|---|
+| M1 `spad` | PASS: IndS, WaS, SB at 2,026 / 2,236 / 2,278 m, stop 88.5 m before S2, no EB |
+| M2 `spad_sbfail` | PASS: EB at 2,414 m, stop 148.4 m before S2 |
+| M3 2oo2 fail-safe | **FAIL on two bounds, as measured.** Kill a channel 0 frames, kill inputd 3, kill braked (plant EB) 1: PASS. Stall and corrupt: every one of 40 injections latched at 2 frames after the frame counter's value at the injection, the brief's bound is 1 (see the note in `docs/RESULTS.md`; the bound has not been changed). All 80 campaign injections were detected and all 80 were released again by the pilot's ACK |
+| M4 isolation | PASS: telemd killed, cpuhog at 49 (no latch), cpuhog at 51 on one channel (TIMEOUT, EB, auto-ACK, stops 24 m before S2) |
+| M5 `radio_loss` | PASS (after a simd fix, below) |
+| M6 DMI | not automated (checked by hand in M4) |
+| M7 evidence | partial: permission demo PASS, slog2 logs collected, SLM restart not done (no `slm` in this image) |
+
+Found by running on the VM: (1) the OBEY pilot of the brief ended `normal` in SB and EB, so it now plans on the indication curve (see
+`docs/ARCHITECTURE.md`); (2) after a radio-timeout SB the train never moved again: the new permitted speed reached the pilot one tick before `braked`
+dropped the SB, the plant locked the traction out and the pilot never closed the throttle. OBEY and AGGRESSIVE now keep the throttle closed while Rakshak's
+command is applied; (3) the target's `sh` cannot use `|` in a `${var%%pattern}`, which silently emptied the first campaign.
+
 ### Target directory
 
 `RAKSHAK_DIR=/data/rakshak`. On the QEMU VM (checked 12 Dec 2026) `/data` is a writable 63 MB disk partition, so files survive reboots. `/tmp/rakshak` would be lost on reboot; set `RAKSHAK_DIR=/tmp/rakshak` in `.env` only if `/data` is unavailable. Logs and pid files go to `/tmp/rakshak/logs` and `/tmp/rakshak/run` regardless (brief §13.3).

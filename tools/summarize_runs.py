@@ -405,6 +405,13 @@ def main():
     w("- Single-fault runs inject at simulated t = 45 s on `base` (S2 red), when the train is at about 53 km/h, then restart what was killed; "
       "the run goes on until the train has stopped at S2 (or the timeout).")
     w("- The raw logs of each run are in `docs/runs/<run>/` (summary, braked events, fault log); everything else is in `build/runs/<run>/` after a fetch.")
+    w("- **Stall and corrupt are marked FAIL against the brief's bounds (stall <= 1 frame, corrupt 1 cycle) and are left as measured.** "
+      "Every stall and every corrupt injection latched at frame k_inj + 2, never earlier and never later. braked evaluates the vote for frame K when frame K+1 "
+      "appears (brief 10.2), so a fault that first affects frame k_inj + 1 cannot be noticed before k_inj + 2: that is one cycle after the first affected "
+      "frame, but two frames after the frame counter's value at the injection, which is what the table measures. Whether the brief's wording counts from the "
+      "first affected frame is for the project owner to decide; the bound in this script has not been changed.")
+    w("- M6 (the browser) is not something a script can judge, and the M7 item \"SLM restarts a killed channel\" cannot be done on this VM image (no `slm`); "
+      "those rows are reported as they are.")
     text = "\n".join(out) + "\n"
     os.makedirs(os.path.dirname(os.path.abspath(a.output)), exist_ok=True)
     with open(a.output, "w") as f:
