@@ -14,7 +14,7 @@ HBUILD   := build/host
 -include .env
 TARGET   ?=
 
-QNX_BINS := $(BUILD)/hello $(BUILD)/simd $(BUILD)/inputd $(BUILD)/braked $(BUILD)/atp $(BUILD)/trackd $(BUILD)/faultctl
+QNX_BINS := $(BUILD)/hello $(BUILD)/simd $(BUILD)/inputd $(BUILD)/braked $(BUILD)/atp $(BUILD)/trackd $(BUILD)/faultctl $(BUILD)/telemd
 QFLAGS   := $(CFLAGS) -D_QNX_SOURCE
 
 .PHONY: all qnx host-test qnx-test golden deploy clean
@@ -34,6 +34,7 @@ BRAKED_SRC := qnx/braked/main.c common/rk_shm.c common/rk_crc32.c
 ATP_SRC    := qnx/atp/main.c libatp/atp.c libcurves/curves.c common/rk_shm.c common/rk_crc32.c common/rk_track_line1.c
 TRACKD_SRC := qnx/trackd/main.c common/rk_shm.c common/rk_crc32.c common/rk_track_line1.c common/rk_scenarios.c
 FAULTCTL_SRC := qnx/faultctl/main.c common/rk_shm.c common/rk_crc32.c
+TELEMD_SRC := qnx/telemd/main.c libcurves/curves.c common/rk_shm.c common/rk_crc32.c common/rk_track_line1.c common/rk_scenarios.c
 PROC_DEPS  := $(wildcard common/*.h common/*.c libcurves/*.[ch] libatp/*.[ch] qnx/*/*.[ch])
 
 $(BUILD)/simd: $(PROC_DEPS)
@@ -60,6 +61,11 @@ $(BUILD)/trackd: $(PROC_DEPS)
 $(BUILD)/faultctl: $(PROC_DEPS)
 	@mkdir -p $(BUILD)
 	$(QCC) $(QNX_VAR) $(QFLAGS) $(INC) -o $@ $(FAULTCTL_SRC) -lm -lslog2
+
+# telemd: non-vital TCP telemetry for the DMI (-lsocket for the BSD sockets API on QNX).
+$(BUILD)/telemd: $(PROC_DEPS)
+	@mkdir -p $(BUILD)
+	$(QCC) $(QNX_VAR) $(QFLAGS) $(INC) -o $@ $(TELEMD_SRC) -lm -lslog2 -lsocket
 
 # ---- tests ----
 # All tests run on the host (host-test) and, built with qcc, on the VM (qnx-test).

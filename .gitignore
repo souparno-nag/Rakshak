@@ -55,3 +55,8 @@ dkms.conf
 *.dwo
 build/
 .env
+
+# Node (bridge, DMI)
+node_modules/
+dist/
+*.tsbuildinfo
