@@ -810,21 +810,26 @@ rakshak/
 
 ### 13.4 `scripts/start_dev.sh` (launch without SLM; run as root on the target)
 
+This is the script as it runs (the process lines are the brief's; the rest was added by running it on the VM).
+
 ```sh
 #!/bin/sh
 R=${RAKSHAK_DIR:-/data/rakshak}; S=${1:-spad}
+"$(dirname "$0")/stop.sh" >/dev/null 2>&1 || true            # a clean slate: old shared memory is owned by other users
 mkdir -p /tmp/rakshak/run /tmp/rakshak/logs
 chmod 1777 /tmp/rakshak/run /tmp/rakshak/logs              # processes run as different users
+rm -f /tmp/rakshak/run/* /tmp/rakshak/logs/*.csv /tmp/rakshak/logs/*.out      # summary.csv is kept (it is appended to)
+L=/tmp/rakshak/logs
 $R/bin/faultctl init                                   # creates /rakshak_fault (all clear)
-on -p 55f -C 1                $R/bin/braked -u 1001 -g 1001 &
+on -p 55f -C 1                $R/bin/braked -u 1001 -g 1001 >$L/braked.out 2>&1 &
 waitfor /dev/rakshak/brake 5
-on -p 54f -C 0 -u 1004:1004   $R/bin/simd   -s $S &
-on -p 30f -C 0 -u 1004:1004   $R/bin/trackd -s $S &
+on -p 54f -C 0 -u 1004:1004   $R/bin/simd   -s $S >$L/simd.out 2>&1 &
+on -p 30f -C 0 -u 1004:1004   $R/bin/trackd -s $S >$L/trackd.out 2>&1 &
 waitfor /dev/shmem/rakshak_world 5
-on -p 50f -C 2 -u 1001:1001   $R/bin/atp -c A &
-on -p 50f -C 3 -u 1001:1001   $R/bin/atp -c B &
-on -p 52f -C 1 -A connection,allow,nonroot -u 1003:1003 $R/bin/inputd &   # CONNECTION: pulses to another user's channels (section 12)
-on -p 10r -C 0 -u 1002:1002   $R/bin/telemd -p 7400 &
+on -p 50f -C 2 -u 1001:1001   $R/bin/atp -c A >$L/atp-a.out 2>&1 &
+on -p 50f -C 3 -u 1001:1001   $R/bin/atp -c B >$L/atp-b.out 2>&1 &
+on -p 52f -C 1 -A connection,allow,nonroot -u 1003:1003 $R/bin/inputd >$L/inputd.out 2>&1 &   # CONNECTION: pulses to another user's channels (section 12)
+on -p 10r -C 0 -u 1002:1002   $R/bin/telemd -p 7400 >$L/telemd.out 2>&1 &
 ```
 
 ### 13.5 `config/rakshak-slm.xml` (draft)
