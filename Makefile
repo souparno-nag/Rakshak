@@ -3,7 +3,7 @@
 
 QCC      ?= qcc
 QNX_VAR  ?= -Vgcc_ntox86_64
-CFLAGS   := -std=c11 -Wall -Wextra -Werror -O2 -ffp-contract=off
+CFLAGS   := -std=c11 -Wall -Wextra -Werror -O2 -ffp-contract=off -D_POSIX_C_SOURCE=200809L
 INC      := -Icommon -Ilibcurves
 HCC      ?= gcc
 QTEST    := build/qnx-x86_64-tests

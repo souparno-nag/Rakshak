@@ -1,0 +1,45 @@
+#include "rk_scenarios.h"
+#include <string.h>
+
+#define NA (-1.0)
+#define S(n) ((n) - 1)   /* signal number to forced_aspect index */
+
+static const rk_scenario_t scenarios[] = {
+    /* normal: all automatic, OBEY; no SB or EB; stops before S6 (about 7 min) */
+    { "normal", 0, RK_PILOT_OBEY, { 0 }, NA, NA, NA, 1.0, 0, 900.0, 1u },
+    /* spad: S2 forced RED, INATTENTIVE pilot */
+    { "spad", 0, RK_PILOT_INATTENTIVE, { [S(2)] = RK_ASPECT_RED }, NA, NA, NA, 1.0, 0, 600.0, 1u },
+    /* spad_sbfail: as spad, service brake fails from t = 0 */
+    { "spad_sbfail", 0, RK_PILOT_INATTENTIVE, { [S(2)] = RK_ASPECT_RED }, 0.0, NA, NA, 1.0, 0, 600.0, 1u },
+    /* base: S2 forced RED, OBEY; faults come from the fault scripts (M3, M4) */
+    { "base", 0, RK_PILOT_OBEY, { [S(2)] = RK_ASPECT_RED }, NA, NA, NA, 1.0, 0, 600.0, 1u },
+    /* campaign: S1 forced RED, HOLD: the train stays still while faults are injected */
+    { "campaign", 0, RK_PILOT_HOLD, { [S(1)] = RK_ASPECT_RED }, NA, NA, NA, 1.0, 0, 3600.0, 1u },
+    /* radio_loss: S3 forced RED, OBEY, radio off from t = 60 to 80 s */
+    { "radio_loss", 0, RK_PILOT_OBEY, { [S(3)] = RK_ASPECT_RED }, NA, 60.0, 80.0, 1.0, 0, 900.0, 1u },
+};
+
+int rk_scenario_count(void)
+{
+    return (int)(sizeof scenarios / sizeof scenarios[0]);
+}
+
+const rk_scenario_t *rk_scenario_get(int i)
+{
+    return (i >= 0 && i < rk_scenario_count()) ? &scenarios[i] : NULL;
+}
+
+const rk_scenario_t *rk_scenario_find(const char *name)
+{
+    for (int i = 0; i < rk_scenario_count(); i++) {
+        if (strcmp(scenarios[i].name, name) == 0) {
+            return &scenarios[i];
+        }
+    }
+    return NULL;
+}
+
+int rk_scenario_index(const rk_scenario_t *s)
+{
+    return (int)(s - scenarios);
+}
