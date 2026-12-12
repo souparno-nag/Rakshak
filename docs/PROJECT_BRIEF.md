@@ -371,7 +371,7 @@ The other objects (`rk_world_t`, `rk_radio_t`, `rk_brake_out_t`, `rk_dmi_cmd_t`,
 ```
 
 - Each channel creates its own channel with `ChannelCreate`, publishes `pid` and `chid` in its status object, opens `/dev/rakshak/brake`, and sends HELLO. Then every frame: `devctl(fd, RK_DCMD_VOTE, &vote, sizeof vote, NULL)`.
-- `inputd` does `ConnectAttach(0, pid, chid, _NTO_SIDE_CHANNEL, 0)` for each channel and re-attaches when a channel's pid changes (after a restart). It sends frame pulses with `MsgSendPulse(coid, -1, RK_PULSE_FRAME, (int)k)`.
+- `inputd` does `ConnectAttach(0, pid, chid, _NTO_SIDE_CHANNEL, 0)` for each channel and re-attaches when a channel's pid changes (after a restart). It sends frame pulses with `MsgSendPulse(coid, 50, RK_PULSE_FRAME, (int)k)`. A pulse lifts the receiving thread to the pulse's priority while it handles it, so the explicit 50 keeps the channels at their 50 FIFO (with -1 they would run at `inputd`'s 52). `MsgSendPulse` never blocks.
 - Don't use `name_attach` in non-root processes; it needs the pathspace ability.
 
 ### 8.4 Telemetry protocol (`telemd` to bridge to DMI)
@@ -641,18 +641,18 @@ These are model results. The QNX runs will differ by a few metres (odometry unce
 - **States:** `EB_LATCHED` (the initial state, reason INIT) and `RUN`. In `EB_LATCHED` the applied command is always EB.
 - **open():** allocate an OCB. Its channel is unknown until HELLO.
 - **HELLO(c):** if another live OCB already owns channel c, return EBUSY. Otherwise bind the OCB to c.
-- **VOTE(v):** check magic, version, CRC and that `v.channel` equals the OCB's channel. If any check fails, latch BAD_VOTE. Otherwise store `votes[c] = v`.
+- **VOTE(v):** check magic, version, CRC and that `v.channel` equals the OCB's channel. If any check fails, latch BAD_VOTE. Otherwise store the vote in a short per-channel history indexed by its k (`votes[c][v.k % 8] = v`; 8 entries is plenty). A single "latest vote" slot does not work: a channel votes for frame K within microseconds of its pulse, long before the 10 ms tick notices `latest_k = K`, so the vote for K − 1 would already have been overwritten and every evaluation would look like a TIMEOUT.
 - **io_close_ocb** on a bound OCB: latch CHANNEL_LOST (log which channel), then call the default close.
 - **Tick every 10 ms:**
   1. Read `latest_k`. If it has not changed for more than 150 ms, latch INPUT_LOST.
   2. If it has advanced to K, evaluate `ke = K − 1`:
-     - if `votes[A].k != ke` or `votes[B].k != ke`, latch TIMEOUT;
+     - look up the votes for `ke` by k. If channel A's or channel B's vote for `ke` is missing, latch TIMEOUT;
      - else if the cmd or the digest differs, latch MISMATCH;
-     - else let `agreed = votes[A].cmd`:
+     - else let `agreed` = the (identical) cmd of the two votes:
        - in RUN, apply `agreed`;
        - in EB_LATCHED, if `agreed == NONE` and both votes have `release_req`, increment `agree_count`, otherwise reset it to 0. When `agree_count ≥ 10`, go to RUN, apply NONE and log RELEASED.
   3. Write `brake_out`: applied, state, reason, heartbeat + 1, counters, event ring.
-- **latch(r):** state = EB_LATCHED, applied = EB, reason = r, `agree_count = 0`, `cnt[r]++`, log to slog2 and the event ring.
+- **latch(r):** state = EB_LATCHED, applied = EB, reason = r, `agree_count = 0`, `cnt[r]++`, log to slog2 and the event ring. This happens only when the state was RUN: while already latched, a further failure (for example TIMEOUT on every frame after a channel died) just sets `agree_count = 0`, so the recorded reason and the counters keep the first cause, not its consequences.
 
 ### 10.3 Fail-safe chain
 
@@ -764,6 +764,7 @@ A run ends when train A has been at standstill for more than 10 s after its fina
   - Use `pulse_attach` for the tick. A single-threaded dispatch loop is fine.
 - **`devctl()` returns EOK or an errno value directly**; it does not return −1 and set errno. Check `if ((rc = devctl(...)) != EOK)`.
 - **Priorities:** unprivileged processes may use 1–63; 64 and above need `PROCMGR_AID_PRIORITY`. We stay at or below 55. `on -p 50f` means FIFO, `on -p 10r` means round-robin.
+- **Pulses between different users:** `MsgSendPulse()` to a channel owned by a process with a different user ID fails with EPERM unless the sender has `PROCMGR_AID_CONNECTION` (`ConnectAttach()` itself succeeds, so the failure shows up late). `inputd` (1003) pulses the channels (1001), so launch it with `on -A connection,allow,nonroot -u 1003:1003`. Use the same ability in the SLM configuration. Nothing else in Rakshak needs it: devctl to `braked` is a message, not a pulse, and the timers send pulses to their own process.
 - **CPU and user:** `on -C 2` pins to CPU 2; `on -u 1001:1001` runs with numeric ids, no passwd entry needed. In SLM these are the runmask and user tags.
 - **Not in QNX 8.0:** APS (adaptive partitioning), Qnet, PPS. Don't use them.
 - **Process control:** each process writes `/tmp/rakshak/run/<name>.pid` at start. Use `slay -s STOP atp` or `kill -STOP <pid>`, `pidin -p <name>`, and `waitfor <path> <seconds>` in scripts.
@@ -822,7 +823,7 @@ on -p 30f -C 0 -u 1004:1004   $R/bin/trackd -s $S &
 waitfor /dev/shmem/rakshak_world 5
 on -p 50f -C 2 -u 1001:1001   $R/bin/atp -c A &
 on -p 50f -C 3 -u 1001:1001   $R/bin/atp -c B &
-on -p 52f -C 1 -u 1003:1003   $R/bin/inputd &
+on -p 52f -C 1 -A connection,allow,nonroot -u 1003:1003 $R/bin/inputd &   # CONNECTION: pulses to another user's channels (section 12)
 on -p 10r -C 0 -u 1002:1002   $R/bin/telemd -p 7400 &
 ```
 
@@ -859,8 +860,8 @@ Check every tag against the QNX 8.0 SLM configuration reference before relying o
     <SLM:depend>simd</SLM:depend>
     <SLM:repair>restart</SLM:repair>
   </SLM:component>
-  <!-- atp-b: same with "-c B" and runmask 0x8; trackd 30f/0x1/user 1004; inputd 52f/0x2/user 1003
-       (depend atp-a, atp-b); telemd 10r/0x1/user 1002 -->
+  <!-- atp-b: same with "-c B" and runmask 0x8; trackd 30f/0x1/user 1004; inputd 52f/0x2/user 1003 and the CONNECTION ability (section 12; check how the
+       SLM configuration grants abilities) (depend atp-a, atp-b); telemd 10r/0x1/user 1002 -->
 </SLM:system>
 ```
 
