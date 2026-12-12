@@ -42,19 +42,21 @@ $(BUILD)/inputd: $(PROC_DEPS)
 
 # ---- tests ----
 # All tests run on the host (host-test) and, built with qcc, on the VM (qnx-test).
-TESTS        := test_curves test_common test_plant
+TESTS        := test_curves test_common test_plant test_atp
 COMMON_SRC   := common/rk_crc32.c common/rk_shm.c common/rk_track_line1.c common/rk_scenarios.c
 PLANT_SRC    := qnx/simd/plant.c qnx/simd/pilot.c
-TEST_INC     := $(INC) -Iqnx/simd
+TEST_INC     := $(INC) -Iqnx/simd -Ilibatp
 SRC_test_curves := host/tests/test_curves.c libcurves/curves.c
 SRC_test_common := host/tests/test_common.c $(COMMON_SRC)
 SRC_test_plant  := host/tests/test_plant.c $(PLANT_SRC) libcurves/curves.c $(COMMON_SRC)
-TEST_DEPS    := $(wildcard common/*.h common/*.c libcurves/*.[ch] qnx/simd/*.[ch] host/tests/*.c)
+SRC_test_atp    := host/tests/test_atp.c libatp/atp.c libcurves/curves.c qnx/simd/plant.c $(COMMON_SRC)
+TEST_DEPS    := $(wildcard common/*.h common/*.c libcurves/*.[ch] libatp/*.[ch] qnx/simd/*.[ch] host/tests/*.c host/tests/*.h)
 
 host-test: $(addprefix $(HBUILD)/,$(TESTS))
 	$(HBUILD)/test_curves $(GOLDEN)
 	$(HBUILD)/test_common
 	$(HBUILD)/test_plant
+	$(HBUILD)/test_atp
 
 $(HBUILD)/test_%: $(TEST_DEPS)
 	@mkdir -p $(HBUILD)
@@ -66,6 +68,7 @@ qnx-test: $(addprefix $(QTEST)/,$(TESTS))
 	scripts/run_remote.sh tests/test_curves tests/golden
 	scripts/run_remote.sh tests/test_common
 	scripts/run_remote.sh tests/test_plant
+	scripts/run_remote.sh tests/test_atp
 
 $(QTEST)/test_%: $(TEST_DEPS)
 	@mkdir -p $(QTEST)
