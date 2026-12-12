@@ -192,3 +192,44 @@ frame K when frame K+1 appears, and a fault injected during frame k_inj first af
 set the bound to 2 frames (100 ms), counted from the frame current at the injection, and the brief (1, 4.1 M3, 7.5) and `tools/summarize_runs.py` say so.
 
 **Target shell.** The VM's `sh` does not support `|` inside `${var%%pattern}` (it returns an empty string); the scripts use `:` as the field delimiter.
+
+## M6: launching under SLM
+
+`config/rakshak-slm.xml` is checked against the QNX 8.0 `slm` reference (SDP docs, utilities, `slm`), not written from memory. It starts the same seven
+processes as `start_dev.sh`; `scripts/rk_launch_compare.sh` starts the system both ways and compares `pidin` (priority and policy, uid, gid, runmask, abilities):
+identical for all seven, and under SLM the pids follow the order braked, simd, trackd, atp A, atp B, inputd, telemd.
+
+| `on` option in `rk_launch.sh` | SLM element |
+|---|---|
+| `-p 55f` | `<SLM:priority>55f</SLM:priority>` |
+| `-C 1` (CPU number) | `<SLM:runmask>0x2</SLM:runmask>` (bit mask: CPU n is `1 << n`, so 0x1, 0x2, 0x4, 0x8) |
+| `-u 1004:1004` | `<SLM:user>1004:1004</SLM:user>` |
+| `-A connection,allow,nonroot` | `<SLM:ability>connection,allow,nonroot</SLM:ability>` (same syntax as `on -A`), `inputd` only |
+| `>>$L/name.out 2>&1` | `<SLM:stdout iomode="a">` and `<SLM:stderr iomode="a">` on the same file |
+| `waitfor /dev/rakshak/brake` | `<SLM:waitfor wait="pathname">` on braked; trackd waits for `/dev/shmem/rakshak_world` |
+| `restart.sh` | `<SLM:repair>restart</SLM:repair>` |
+
+Decisions:
+
+1. **Stateless dependencies.** The start order is a chain of `<SLM:depend state="stateless">`: simd needs braked, trackd needs simd, atp-a needs trackd, atp-b needs
+   atp-a, inputd needs atp-b, telemd needs inputd. `stateless` means that when SLM restarts a component, the components that depend on it keep running. With the
+   default (`session`) a killed `braked` would also stop and start the channels, which the design does not want (brief 7.5) and which `restart.sh` never did. Only the
+   order of the first start comes from the chain; a restart touches one process.
+2. **`simd` has `repair none`.** simd ends by itself when the scenario is over (exit code 0). SLM treats every exit it did not ask for as abnormal, so `restart` would
+   start the scenario again.
+3. **The scenario is a file.** simd and trackd are started with `-S /data/rakshak/config/scenario`; `start_slm.sh <scenario>` writes the name there, so the XML does not change.
+   `start_slm.sh` also substitutes `$RAKSHAK_DIR` for `/data/rakshak` in a copy of the XML (`/tmp/rakshak/slm.xml`), so a target directory other than the default works.
+4. **Recovery rate.** SLM stops restarting a component that dies too often (`-R`, default 2 per minute). `start_slm.sh` passes `-R 30/min` (override with `SLM_RATE`) because
+   the fault campaign kills one process every few seconds. `slm -p 56` runs SLM's server thread above the vital processes, so a restart is not delayed by them.
+5. **`slm` and `slmctl` come from the SDP** (`$QNX_TARGET/x86_64/usr/sbin/slm`, `.../bin/slmctl`) and are copied by `deploy.sh`. Their libraries (`libexpat.so.2`, `libsecpol.so.1`,
+   `libqh.so.1`, checked with `ntox86_64-objdump -p`) are already on the VM, so no `LD_LIBRARY_PATH` is needed. `slm` has no `-h`: a wrong option prints its usage.
+6. **`stop.sh` stops `slm` first.** While `slm` runs it would start again every process that `stop.sh` kills.
+7. **braked's momentary priority.** `pidin` shows braked at 55f or 50f. A server thread runs at its client's priority while it handles a message, and the channels are at 50. The same
+   happens under `start_dev.sh`; `rk_launch_compare.sh` samples 40 times and keeps the highest value.
+
+**Campaign under SLM.** `fault_campaign.sh` defaults to `SUPERVISOR=slm`: `rk_campaign.sh` starts the system with `start_slm.sh`, never calls `restart.sh`, and after each kill waits up to
+10 s for the pid file to hold a new pid of a live process. `campaign.csv` records `supervisor`, `restarted_by` (`slm`, `script` or `none`) and the new pid. `slmctl "listall -v"` and the
+lines of `slog2info` that `slm` wrote about deaths and starts are saved with the logs. The summariser's row "SLM restarts a killed channel" is PASS only if the campaign ran under `slm`, every kill
+of atp-a and atp-b came back by itself (new pid, alive) and was released again, and slm's slog2 lines show at least that many deaths. A campaign run with `SUPERVISOR=script` gives NOT DONE.
+The single-fault and isolation runs still use `start_dev.sh`.
+

@@ -8,9 +8,98 @@ All train, track and brake parameters are illustrative.
 
 ## Status
 
-Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal), M4 (`telemd`, the Node bridge and the browser DMI with the observer view), M5 (fault injection with `faultctl` and `cpuhog`, the scenario and campaign scripts, `docs/RESULTS.md`).
+Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal), M4 (`telemd`, the Node bridge and the browser DMI with the observer view), M5 (fault injection with `faultctl` and `cpuhog`, the scenario and campaign scripts, `docs/RESULTS.md`), M6 (SLM: `config/rakshak-slm.xml`, `scripts/start_slm.sh`, the fault campaign under SLM; the evidence documents).
 
-## Build and run (M0)
+## Requirements, build, demo and tests
+
+**Host** (where Rakshak is built; checked on Ubuntu 22.04):
+
+- Linux x86_64 (QNX SDP 8.0 supports Linux and Windows x86_64 hosts only; not macOS or ARM).
+- **QNX Software Development Platform 8.0.6**, installed here under `~/qnx800`; `source ~/qnx800/qnxsdp-env.sh` puts `qcc` on the path. The cross-compiler is **`qcc -Vgcc_ntox86_64`, gcc 12.2.0**.
+- Host `gcc` (11.4.0 here), `make`, `python3` (3.10 or later), `ssh` and `scp`. The host tests and `tools/curves_ref.py` need nothing else.
+- Node 20 or later and npm (22.16 here) and a browser, for the bridge and the DMI.
+
+**Target:** the QNX 8.0 x86_64 VM under **QEMU** (KVM), with 4 vCPUs and 1 GB, created with
+`mkqnximage --type=qemu --cpu=4 --ssh-ident=<your .pub> --sshd-pregen=yes --run`; `mkqnximage --getip` gives its address. Rakshak logs in over ssh as root.
+Only QEMU was used; the brief also allows VMware and VirtualBox. `slm` and `slmctl` are not in the VM image: `make deploy` copies them from the SDP.
+
+**Build and deploy**
+
+```sh
+cp .env.example .env              # set TARGET to the VM's IP (and RAKSHAK_DIR if /data/rakshak is not usable)
+source ~/qnx800/qnxsdp-env.sh
+make qnx                          # qcc -Vgcc_ntox86_64 -> build/qnx-x86_64/
+make deploy                       # binaries, scripts, config/rakshak-slm.xml, and slm and slmctl from the SDP, to $RAKSHAK_DIR on the target
+```
+
+**Run the demo.** The simulation runs at real time (`normal` is 591 s of simulated time and `spad`, the demo of the red signal, 166 s, in the runs of `docs/RESULTS.md`).
+
+```sh
+ssh root@<ip> /data/rakshak/bin/start_slm.sh spad      # Rakshak under SLM (config/rakshak-slm.xml); scenarios: normal spad spad_sbfail curve_overspeed base campaign radio_loss
+cd host/bridge && npm install && npm run dev           # terminal 2: TCP 7400 (telemd) to WebSocket 7401
+cd host/dmi    && npm install && npm run dev           # terminal 3: open http://localhost:5173 (cab display on the left, observer view on the right)
+ssh root@<ip> /data/rakshak/bin/stop.sh                # when done (stops slm first)
+```
+
+Break something while it runs (as root on the target; `faultctl -h` lists the rest). The latch shows in the DMI; under SLM a killed process is started again by `slm`:
+
+```sh
+/data/rakshak/bin/faultctl -w kill atp-b           # EB in the same frame; SLM starts atp-b again; the pilot's ACK at standstill releases the brake
+/data/rakshak/bin/faultctl -w corrupt a            # MISMATCH, EB within 2 frames
+/data/rakshak/bin/faultctl -w stall atp-a 2        # TIMEOUT, EB within 2 frames
+/data/rakshak/bin/slmctl "listall -v"              # what slm manages: state and pid of every component
+```
+
+`scripts/start_dev.sh [scenario]` starts the same processes without SLM and `scripts/restart.sh` starts a killed one by hand; it is the fallback launch path.
+
+**Run the tests**
+
+```sh
+make host-test                         # libcurves vs the golden vectors, libatp, common library, plant, closed-loop scenarios, on the host
+make qnx-test                          # the same tests built with qcc, copied to the VM with the golden files, and run there (needs TARGET)
+(cd host/bridge && npm test); (cd host/dmi && npm test)
+scripts/run_scenarios.sh               # every scenario, isolation run and single-fault run on the VM, about an hour; writes docs/RESULTS.md
+scripts/fault_campaign.sh 10           # 8 fault types x 10, under SLM (SUPERVISOR=script for the old launch path); rewrites docs/RESULTS.md
+scripts/rk_launch_compare.sh           # on the target: SLM starts the same processes, users, priorities, CPUs and abilities as start_dev.sh
+```
+
+## Limitations
+
+Rakshak is a demonstration, not a safety product. The details, and the one rule of the brief that is not followed to the letter (TAG_MISSED), are in `docs/SAFETY_NOTES.md`.
+
+Simplifications of the system:
+
+1. Static track data (signal and tag positions, speed profile, gradients) is compiled into the onboard database. Real Kavach receives much of this from the Stationary unit. Dynamic data (aspects, temporary speed restrictions, other trains) does come by "radio" from `trackd`.
+2. One input snapshotter (`inputd`) feeds both channels. The vote catches faults in the channels, not common-mode input faults. Frames carry a CRC and the channels range-check their inputs.
+3. The braking maths is simplified from the ETCS braking-curve model (SUBSET-026 §3.13), as listed next.
+4. Train and brake parameters are illustrative.
+5. The DMI runs in a browser on the host, not on QNX.
+6. Both channels share one VM, so there is no redundant hardware.
+
+Simplifications of the braking maths versus ETCS:
+
+1. No release speed (V_release = 0); SvL = EOA + 50 m.
+2. For speed-decrease targets the EBD ends at V_target, with no extra speed margin at the target. This is more restrictive than ETCS.
+3. T_traction is the full cut-off time (conservative). A_est is derived from measured speed.
+4. The gradient is taken at the front end only. ETCS uses the most restrictive gradient under the train.
+5. One set of brake parameters with a single K_safe, instead of ETCS's separate dry and wet rail factors.
+6. No guidance curve, no section timers, no level transitions.
+7. SB for an EOA target is held to standstill (simpler and conservative).
+
+All results in this repository are about our own software, in frames, counts and metres. They make no claim about QNX performance, and VM timings are not representative.
+
+## Documents
+
+| File | What |
+|---|---|
+| `docs/PROJECT_BRIEF.md` | the build specification |
+| `docs/ARCHITECTURE.md` | what the code does where the brief asks for it to be written down (blocking calls in vital code, decisions, departures) |
+| `docs/EVIDENCE.md` | each QNX feature we use and where (file and function) |
+| `docs/RESULTS.md` | generated from the run logs: scenarios, fault campaign, MVP rows |
+| `docs/SAFETY_NOTES.md` | scope, non-goals, simplifications, the TAG_MISSED limitation |
+| `docs/AI_USAGE.md` | which parts were AI-assisted and how they were checked |
+
+## Build and deploy in detail (M0)
 
 The target VM's IP changes when it is rebuilt (`mkqnximage --getip`). It lives in one place, `.env`:
 
