@@ -17,9 +17,12 @@ import os
 import sys
 from collections import OrderedDict, defaultdict
 
-# Bounds from brief 4.1 (M3) in frames. "frames" is the growth of the frame counter, or braked's tick counter / 5 when the frame
-# counter stands still (inputd killed), between the injection and the latch. A bound is exact: no allowance is added.
-BOUND = {"kill_channel": 0, "stall": 1, "corrupt": 1, "kill_inputd": 3, "kill_braked": 1}
+# Bounds from brief 4.1 (M3), set by the project owner: kill a channel -> same frame; stall or corrupt -> within 2 frames (100 ms);
+# kill inputd -> 3 frames; kill braked -> 1 frame (the plant's fail-safe). "Frames" are counted from the frame counter's value at the
+# injection (k_inj): the growth of the frame counter, or braked's tick counter / 5 when the frame counter stands still (inputd killed),
+# up to the latch. braked evaluates the vote for frame K only when frame K+1 has appeared (brief 10.2), so a fault that first affects
+# frame k_inj + 1 cannot be latched before k_inj + 2.
+BOUND = {"kill_channel": 0, "stall": 2, "corrupt": 2, "kill_inputd": 3, "kill_braked": 1}
 
 
 def rows(path):
@@ -359,7 +362,7 @@ def main():
       "It makes no claim about QNX timing and VM timings are not representative.\n")
     w("**Definitions.** *Frames to latch* = the growth of the frame counter between the injection and the frame braked was on when it latched "
       "(or the plant's fail-safe EB was seen), or braked's 10 ms tick counter divided by 5 when the frame counter stands still (inputd killed). "
-      "*Bounds* are the brief's (4.1, M3) with no allowance: kill a channel 0, stall 1, corrupt 1, kill inputd 3, kill braked (plant EB) 1. "
+      "*Bounds* (brief 4.1, M3, as corrected by the project owner): kill a channel 0 (same frame), stall 2 and corrupt 2 (within 100 ms), kill inputd 3, kill braked (plant EB) 1. "
       "*Margin* = EOA minus the stopped front position, in metres.\n")
 
     w("## MVP rows (brief 4.1)\n")
@@ -405,11 +408,10 @@ def main():
     w("- Single-fault runs inject at simulated t = 45 s on `base` (S2 red), when the train is at about 53 km/h, then restart what was killed; "
       "the run goes on until the train has stopped at S2 (or the timeout).")
     w("- The raw logs of each run are in `docs/runs/<run>/` (summary, braked events, fault log); everything else is in `build/runs/<run>/` after a fetch.")
-    w("- **Stall and corrupt are marked FAIL against the brief's bounds (stall <= 1 frame, corrupt 1 cycle) and are left as measured.** "
-      "Every stall and every corrupt injection latched at frame k_inj + 2, never earlier and never later. braked evaluates the vote for frame K when frame K+1 "
-      "appears (brief 10.2), so a fault that first affects frame k_inj + 1 cannot be noticed before k_inj + 2: that is one cycle after the first affected "
-      "frame, but two frames after the frame counter's value at the injection, which is what the table measures. Whether the brief's wording counts from the "
-      "first affected frame is for the project owner to decide; the bound in this script has not been changed.")
+    w("- **Why the stall and corrupt bound is 2 frames.** Every stall and every corrupt injection latched at frame k_inj + 2, never earlier and never later. "
+      "braked evaluates the vote for frame K when frame K+1 appears (brief 10.2), so a fault that first affects frame k_inj + 1 cannot be noticed before "
+      "k_inj + 2: one cycle after the first affected frame, two frames (100 ms) after the frame counter's value at the injection, which is what the table "
+      "measures. The project owner set the bound to 2 frames on this basis (a correction of the specification); the measured counts are unchanged.")
     w("- M6 (the browser) is not something a script can judge, and the M7 item \"SLM restarts a killed channel\" cannot be done on this VM image (no `slm`); "
       "those rows are reported as they are.")
     text = "\n".join(out) + "\n"

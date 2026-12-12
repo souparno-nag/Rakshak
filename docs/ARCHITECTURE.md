@@ -187,9 +187,8 @@ rule (traction is cut 0.5 s after a Rakshak command and stays cut until the thro
 been applied for 25 s by then. The host closed-loop test could not show it (its mini braked has no such delay). OBEY and AGGRESSIVE now keep the
 throttle closed while `rak_cmd` is not NONE; INATTENTIVE and OVERSPEED keep it up on purpose (brief 11.4).
 
-**Stall and corrupt: 2 frames, not 1.** Every stall and corrupt injection in the campaign (40 of 40) latched at frame k_inj + 2. By brief 10.2 braked evaluates
-frame K when frame K+1 appears, and a fault injected during frame k_inj first affects k_inj + 1, so k_inj + 2 is the earliest possible: one cycle after
-the first affected frame, two after the frame counter at the injection. `docs/RESULTS.md` marks the rows FAIL against the brief's bounds as the script
-measures them and does not change the bound; the reading of "1 cycle" is the project owner's call.
+**Stall and corrupt: within 2 frames.** Every stall and corrupt injection in the campaign (40 of 40) latched at frame k_inj + 2. By brief 10.2 braked evaluates
+frame K when frame K+1 appears, and a fault injected during frame k_inj first affects k_inj + 1, so k_inj + 2 is the earliest possible. The project owner
+set the bound to 2 frames (100 ms), counted from the frame current at the injection, and the brief (1, 4.1 M3, 7.5) and `tools/summarize_runs.py` say so.
 
 **Target shell.** The VM's `sh` does not support `|` inside `${var%%pattern}` (it returns an empty string); the scripts use `:` as the field delimiter.

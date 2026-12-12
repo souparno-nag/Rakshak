@@ -20,7 +20,7 @@
 Rakshak (Hindi for "protector") is an onboard automatic train protection (ATP) unit in the style of India's Kavach, running on QNX 8.0 in a VM. It rests on three ideas:
 
 1. **It brakes when the loco pilot doesn't.** It supervises speed against ETCS-style braking curves (simplified from SUBSET-026 §3.13) and brakes before a red signal, a speed restriction or (stretch goal) another train.
-2. **If it fails, the train stops.** Supervision runs twice, in two identical channels on separate CPU cores. Every 50 ms both send their decision to `braked`, a QNX resource manager that owns the brake. Unless both votes arrive on time and agree bit for bit, `braked` applies the emergency brake. Kill, stall or corrupt a channel and the brakes go on within one cycle.
+2. **If it fails, the train stops.** Supervision runs twice, in two identical channels on separate CPU cores. Every 50 ms both send their decision to `braked`, a QNX resource manager that owns the brake. Unless both votes arrive on time and agree bit for bit, `braked` applies the emergency brake. Kill a channel and the brakes go on in the same frame; stall or corrupt one and they go on within 2 frames (100 ms).
 3. **Non-vital code stays out of the safety path.** The cab display, telemetry and an AI adhesion advisor run as separate low-priority processes. They can crash without affecting protection, and the advisor can only make braking more cautious, never less.
 
 Pitch line: *"If the loco pilot misses a red signal, Rakshak stops the train. If Rakshak itself fails, the train stops too."*
@@ -97,7 +97,7 @@ What sets us apart: real braking-curve maths, a fail-safe 2-out-of-2 architectur
 |---|---|---|
 | M1 | SPAD prevention | Scenario `spad`: an inattentive pilot accelerates toward red signal S2. Rakshak gives an indication, then a warning, then applies the service brake; the train stops before S2 (3,000 m) without EB |
 | M2 | Backup EB | `spad_sbfail`: with the service brake failed, Rakshak applies EB at the EBI and the train stops before S2 |
-| M3 | 2oo2 fail-safe | Kill a channel: EB on connection loss (0 cycles). Stall a channel: EB at the next frame (≤ 1 cycle). Corrupt one channel: EB on the mismatch (1 cycle). Kill `inputd`: EB within 3 cycles. Kill `braked`: the plant applies EB within 50 ms (fail-safe valve model) |
+| M3 | 2oo2 fail-safe | Kill a channel: EB on connection loss (same frame). Stall a channel: EB within 2 frames (100 ms). Corrupt one channel: EB on the mismatch within 2 frames (100 ms). Kill `inputd`: EB within 3 frames. Kill `braked`: the plant applies EB within 1 frame (50 ms, fail-safe valve model). Frames are counted from the frame current at the injection: `braked` evaluates frame K when K+1 appears (§10.2), so a fault that first affects the next frame cannot be latched earlier than 2 frames after the injection |
 | M4 | Non-vital isolation | Kill `telemd` (the DMI dies) during `spad`: the train still stops before S2. CPU hog at priority 49 on the channels' cores: 0 missed votes. Hog at priority 51 on one channel's core: TIMEOUT, then EB (fails safe) |
 | M5 | Radio timeout | `radio_loss`: no radio for 6 s gives SB to standstill; ACK after the radio returns lets the train continue |
 | M6 | DMI and observer view | The browser shows the live DMI and an observer view: curves, statuses, both channels, `braked` state, events |
@@ -223,9 +223,9 @@ With only 2 vCPUs: CPU0 takes `simd`, `trackd`, `telemd` and `advisord`; CPU1 ta
 
 | Fails | Detected by | Result |
 |---|---|---|
-| Channel A or B dies | `braked` `io_close_ocb` | EB latched at once; SLM restarts the channel; ACK at standstill resyncs |
-| Channel stalls or misses a deadline | `braked`: vote for k missing when frame k+1 appears | EB latched (≤ 1 cycle) |
-| Channel computes the wrong answer | `braked`: digest mismatch | EB latched (1 cycle) |
+| Channel A or B dies | `braked` `io_close_ocb` | EB latched in the same frame; SLM restarts the channel; ACK at standstill resyncs |
+| Channel stalls or misses a deadline | `braked`: vote for k missing when frame k+1 appears | EB latched (within 2 frames, 100 ms) |
+| Channel computes the wrong answer | `braked`: digest mismatch | EB latched (within 2 frames, 100 ms) |
 | `inputd` dies | `braked`: `latest_k` stuck for 150 ms | EB latched; SLM restarts `inputd`; k continues |
 | `braked` dies | `simd`: heartbeat stale for 50 ms | Plant applies EB (fail-safe valve model); SLM restarts `braked`, latched |
 | `trackd` dies or radio lost | Channel: radio age > 6 s | SB to standstill; ACK once the radio is back |

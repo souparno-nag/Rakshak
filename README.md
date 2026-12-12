@@ -148,7 +148,7 @@ to `/tmp/rakshak/logs/faults.csv`. `make host-test` also runs `host/tests/test_s
 |---|---|
 | M1 `spad` | PASS: IndS, WaS, SB at 2,026 / 2,236 / 2,278 m, stop 88.5 m before S2, no EB |
 | M2 `spad_sbfail` | PASS: EB at 2,414 m, stop 148.4 m before S2 |
-| M3 2oo2 fail-safe | **FAIL on two bounds, as measured.** Kill a channel 0 frames, kill inputd 3, kill braked (plant EB) 1: PASS. Stall and corrupt: every one of 40 injections latched at 2 frames after the frame counter's value at the injection, the brief's bound is 1 (see the note in `docs/RESULTS.md`; the bound has not been changed). All 80 campaign injections were detected and all 80 were released again by the pilot's ACK |
+| M3 2oo2 fail-safe | PASS. Kill a channel: same frame (0 frames); stall or corrupt: within 2 frames (100 ms), every one of 40 injections at exactly 2, because `braked` evaluates frame K when K+1 appears (§10.2); kill `inputd`: 3 frames; kill `braked`: 1 frame (the plant's fail-safe EB). All 80 campaign injections were detected and all 80 were released again by the pilot's ACK |
 | M4 isolation | PASS: telemd killed, cpuhog at 49 (no latch), cpuhog at 51 on one channel (TIMEOUT, EB, auto-ACK, stops 24 m before S2) |
 | M5 `radio_loss` | PASS (after a simd fix, below) |
 | M6 DMI | not automated (checked by hand in M4) |
