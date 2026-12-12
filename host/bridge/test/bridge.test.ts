@@ -145,3 +145,26 @@ test(".env parsing and TARGET resolution", () => {
   assert.equal(resolveTarget({ TARGET: "9.9.9.9" }, "/nonexistent"), "9.9.9.9");
   assert.equal(resolveTarget({}, "/nonexistent"), undefined);
 });
+
+test("a late client also gets the speed trace and the last curve", async () => {
+  const tel = await fakeTelemd();
+  const br = await startBridge({ target: "127.0.0.1", tcpPort: tel.port, wsPort: 0, wsHost: "127.0.0.1", reconnectMs: 100 });
+  await until(() => br.telemdUp());
+  const tickLine = (t: number, front: number, v: number, curve = false) =>
+    `{"type":"tick","t":${t},"k":${t * 20},"age":{"world":0},"trainA":{"front":${front},"rear":${front - 400},"v":${v},"a":0},"trainB":null${curve ? ',"curve":{"seq":1,"x":[0]}' : ""}}\n`;
+  tel.raw(tickLine(1, 650, 0));
+  tel.raw(tickLine(2, 700, 5, true));
+  tel.raw(tickLine(3, 760, 10));
+  tel.raw(tickLine(3.05, 760.1, 10));        // not enough change: not a new trace point
+  await new Promise((r) => setTimeout(r, 100));
+  const ws = new WebSocket(`ws://127.0.0.1:${br.wsPort}`);
+  const msgs = collect(ws);
+  await once(ws, "open");
+  await until(() => msgs.filter((m) => m.type === "tick").length >= 2);
+  assert.deepEqual(msgs.map((m) => m.type).filter((t) => t !== "link"), ["hello", "history", "tick", "tick"]);
+  assert.deepEqual(msgs.find((m) => m.type === "history")?.["points"], [[1, 650, 0], [2, 700, 5], [3, 760, 10]]);
+  assert.ok(msgs.filter((m) => m.type === "tick")[0]?.["curve"]);   // the curve tick comes first, then the newest tick
+  ws.close();
+  await br.close();
+  await tel.stop();
+});

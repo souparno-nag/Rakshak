@@ -2,7 +2,7 @@ import type { Hello, Tick } from "../protocol";
 import { colour, font } from "../tokens";
 import { fmtKmh } from "../units";
 
-const W = 1200, H = 190, X0 = 30, X1 = W - 30;
+const W = 1200, H = 200, X0 = 30, X1 = W - 30;
 const ASPECT_LETTER: Record<string, string> = { RED: "R", YELLOW: "Y", DOUBLE_YELLOW: "YY", GREEN: "G", UNKNOWN: "?" };
 const ASPECT_COL: Record<string, string> = { RED: colour.aspectRed, YELLOW: colour.aspectYellow, DOUBLE_YELLOW: colour.aspectYellow, GREEN: colour.aspectGreen, UNKNOWN: colour.aspectUnknown };
 
@@ -10,22 +10,22 @@ const ASPECT_COL: Record<string, string> = { RED: colour.aspectRed, YELLOW: colo
 export function LineSchematic({ hello, tick }: { hello: Hello | null; tick: Tick | null }) {
   const len = hello?.track.length ?? 12000;
   const x = (m: number): number => X0 + (m / len) * (X1 - X0);
-  const TY = 112;                            // track line
+  const TY = 134;                            // track line
   const a = tick?.trainA, b = tick?.trainB;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Line schematic" style={{ width: "100%" }}>
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Line schematic" style={{ width: "100%", maxHeight: "22vh" }}>
       {/* speed profile band */}
       {hello?.track.segments.map((s, i) => (
         <g key={i}>
-          <rect x={x(s.from)} y={30} width={x(s.to) - x(s.from)} height={22} fill={colour.mrspFill} stroke={colour.mrsp} />
-          <text x={(x(s.from) + x(s.to)) / 2} y={41} fill={colour.text} fontSize={font.small} textAnchor="middle" dominantBaseline="central">{fmtKmh(s.v)}</text>
+          <rect x={x(s.from)} y={24} width={x(s.to) - x(s.from)} height={20} fill={colour.mrspFill} stroke={colour.mrsp} />
+          <text x={(x(s.from) + x(s.to)) / 2} y={34} fill={colour.text} fontSize={font.small} textAnchor="middle" dominantBaseline="central">{fmtKmh(s.v)}</text>
         </g>
       ))}
-      <text x={X0} y={22} fill={colour.textMuted} fontSize={font.tiny}>SPEED LIMIT km/h</text>
+      <text x={X0} y={16} fill={colour.textMuted} fontSize={font.tiny}>SPEED LIMIT km/h</text>
       {tick?.radio?.tsr.map((t, i) => (
         <g key={i}>
-          <rect x={x(t.start)} y={30} width={x(t.end) - x(t.start)} height={22} fill="none" stroke={colour.tsr} strokeWidth={3} strokeDasharray="5 3" />
-          <text x={(x(t.start) + x(t.end)) / 2} y={64} fill={colour.tsr} fontSize={font.tiny} textAnchor="middle">TSR {fmtKmh(t.v)}</text>
+          <rect x={x(t.start)} y={24} width={x(t.end) - x(t.start)} height={20} fill="none" stroke={colour.tsr} strokeWidth={3} strokeDasharray="5 3" />
+          <text x={(x(t.start) + x(t.end)) / 2} y={58} fill={colour.tsr} fontSize={font.tiny} textAnchor="middle">TSR {fmtKmh(t.v)}</text>
         </g>
       ))}
       {/* track, tags, stations */}
@@ -47,10 +47,10 @@ export function LineSchematic({ hello, tick }: { hello: Hello | null; tick: Tick
         const asp = tick?.radio?.sig.find((r) => r.id === s.id)?.aspect ?? "UNKNOWN";
         return (
           <g key={s.id}>
-            <line x1={x(s.pos)} x2={x(s.pos)} y1={TY - 36} y2={TY} stroke={colour.textMuted} strokeWidth={2} />
-            <circle cx={x(s.pos)} cy={TY - 46} r={11} fill={ASPECT_COL[asp]} stroke={colour.text} strokeWidth={1.5} />
-            <text x={x(s.pos)} y={TY - 46} fill={colour.bg} fontSize={font.tiny} fontWeight={font.weightBold} textAnchor="middle" dominantBaseline="central">{ASPECT_LETTER[asp]}</text>
-            <text x={x(s.pos)} y={TY - 66} fill={colour.text} fontSize={font.small} fontWeight={font.weightBold} textAnchor="middle">{s.name}</text>
+            <line x1={x(s.pos)} x2={x(s.pos)} y1={TY - 38} y2={TY} stroke={colour.textMuted} strokeWidth={2} />
+            <circle cx={x(s.pos)} cy={TY - 48} r={11} fill={ASPECT_COL[asp]} stroke={colour.text} strokeWidth={1.5} />
+            <text x={x(s.pos)} y={TY - 48} fill={colour.bg} fontSize={font.tiny} fontWeight={font.weightBold} textAnchor="middle" dominantBaseline="central">{ASPECT_LETTER[asp]}</text>
+            <text x={x(s.pos)} y={TY - 70} fill={colour.text} fontSize={font.small} fontWeight={font.weightBold} textAnchor="middle">{s.name}</text>
           </g>
         );
       })}

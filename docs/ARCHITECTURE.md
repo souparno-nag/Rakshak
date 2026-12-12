@@ -93,3 +93,57 @@ sections 8.3, 10.2, 12 and 13.4; the rest are implementation notes):
 6. **slog2 buffer-set names** replace the hyphen with an underscore: `atp-a` is `atp_a` in `slog2info`.
 7. **Statuses can flicker around a limit** (IndS/NoS, OvS/WaS) because tacho noise moves v_est across the limit from frame
    to frame. The commands (SB, EB) are latched and do not flicker. There is no hysteresis in 9.7.
+
+## M4: telemd, the bridge and the DMI
+
+`qnx/telemd/main.c` is the only non-vital process so far. It is one thread with one `poll()` loop (class non-vital, 10 RR,
+CPU 0, uid 1002), so it has no blocking call that anything vital could ever wait behind:
+
+| Process | Class | Blocking call in its loop | Never does |
+|---|---|---|---|
+| `telemd` | non-vital | `poll()` on the listen socket and the client sockets, with a timeout to the next 50 ms tick. All sockets are non-blocking (`send`, `recv`, `accept` return EAGAIN) | MsgSend to any process; wait for a client; open a shared-memory object blocking (single non-blocking try once a second) |
+
+What it reads: every shared-memory object read-only through the seqlock (a failed read keeps the previous copy); what it writes:
+only `/rakshak_dmi_cmd`. The tick, hello and event lines are SI units (m, m/s, s); the DMI converts to km/h.
+
+Decisions where the brief leaves room:
+
+1. **Slow clients lose ticks, not the process.** Each client has a 96 kB output buffer. At every 50 ms tick, a client that still
+   has unsent bytes is skipped (counted); events are queued for every client, and a client whose buffer cannot take an event is
+   closed (the bridge reconnects and gets the recent events in the new hello). A client with unsent data for 5 s is closed.
+   Up to 4 clients (the bridge, plus spare connections for `nc` and tests).
+2. **The curve is not in every tick.** The curve samples are recomputed at 2 Hz and put in the tick that follows (and in a client's
+   first tick); the DMI keeps the last one. A tick without `curve` is the normal case. Positions in `curve.x` are absolute
+   (multiples of 50 m, from the front's 50 m cell, 81 points), so the train moves along a curve that is at most 0.5 s old.
+3. **What the curve is.** `vperm[i]` is `rk_permitted_speed_m` for the active target of the channel status (A, or B when A is
+   silent) with the MRSP over the train (rear to front, with the active TSRs of the radio message) at x_i, and the odometry
+   margin of that channel; `vebi[i]` is the highest speed at which the target's EBI is not yet passed with the front at x_i
+   (`pos_max <= EBI`), capped at the MRSP plus its EBI offset. Both are bisected with the same libcurves calls the channels use,
+   with a_est = 0; the vote's own `v_perm` can be lower (it is 0 while an SB latch is held), the curve is the planning picture.
+   Checked on the VM against channel A's `v_perm`: equal up to the SB latch.
+4. **Events.** braked's ring has no "what" field, so telemd decodes it: (INIT, 2) is START, (NONE, 0|1) is HELLO, (NONE, 2) is
+   RELEASED, any other reason is a latch and the reason is the code, the channel the detail. Mode changes, command changes (NONE,
+   SB, EB) and upward status changes of each channel are reported as `atp.A` and `atp.B` events; a status that flickers around
+   a limit is reported only when it rises above the highest status of the current episode, and an episode ends after 2 s of NoS.
+   The hello carries the last 64 events, so a new client sees what it missed; the bridge keeps the same list up to date for
+   clients that connect later.
+5. **A dead source is visible, not hidden.** Every tick has `age.world|brake|frames|a|b`, the seconds since that source last
+   changed (-1: never). The DMI turns it into "channel A not updating", "simulation not updating" and so on. A source whose
+   writer has been silent for 3 s is re-opened (a writer that was restarted by `stop.sh` and `start_dev.sh` creates a new object);
+   the age keeps growing across the re-open.
+6. **Controls.** `pilot` sets `manual`, `notch` (0 to 8, rounded) and `handle` (0 to 1) in `/rakshak_dmi_cmd`; leaving manual
+   zeroes both. ACK, SOS and OVERRIDE increment counters (100 ms debounce per button). On a restart telemd keeps the counters
+   it finds in the object (simd diffs them) and starts in auto. When the last client disconnects while the DMI is driving,
+   telemd closes the throttle; if telemd is killed instead, the last notch stays. Rakshak still brakes either way (P7: the DMI can
+   only ask for an ACK, which the channels evaluate). The tick echoes `dmi` (manual, notch, handle, counters), so the buttons show
+   what simd will see, not what was clicked.
+
+The bridge (`host/bridge`) forwards ticks untouched and parses only `hello` and `event` lines to keep the cached hello (with its
+events) for clients that connect later. It adds `{"type":"link","telemd":bool}` so the DMI can say "link lost" at once; the DMI also
+treats 1 s without a tick as a lost link (a bridge that died, a half-open connection). The bridge reconnects to telemd every second
+and treats 2 s of silence from telemd as a dead link.
+
+The DMI (`host/dmi`) keeps everything it draws from the last tick: when the link is lost nothing updates, a banner says
+"LINK LOST", and the buttons are disabled. The status shown (dial, target bar) is the highest of the last second (`hold.ts`): a
+rise shows at once, a fall after 1 s; this is display-only and the commands are untouched. All colours, type sizes and spacing
+are in `host/dmi/src/tokens.ts`.

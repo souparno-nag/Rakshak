@@ -3,10 +3,12 @@
  *   {"type":"link","telemd":true|false,"target":"host:port","since_ms":...}
  * sent to every client when the telemd link changes and to a new client on connect, so the DMI can say "link lost" at
  * once instead of waiting for ticks to stop. A new client first gets the cached hello (its events list kept up to date
- * with the events seen since) and the last tick.
+ * with the events seen since), the speed trace of the run ({"type":"history"}), the last tick with curve samples and the
+ * last tick, so a page opened or reloaded mid-run is complete at once.
  * Nothing here is vital: a slow WebSocket client loses ticks, never events, and cannot slow telemd or other clients. */
 import net from "node:net";
 import { WebSocketServer, WebSocket } from "ws";
+import { Trace } from "./trace.js";
 
 export interface BridgeOptions {
   target: string;          // telemd host
@@ -46,6 +48,8 @@ export function startBridge(opts: BridgeOptions): Promise<Bridge> {
   let hello: Record<string, unknown> | undefined;
   let helloEvents: unknown[] = [];
   let lastTick: string | undefined;
+  let lastCurveTick: string | undefined;   // the latest tick that carried curve samples (they come at 2 Hz)
+  const trace = new Trace();
 
   const wss = new WebSocketServer({ host: opts.wsHost ?? "0.0.0.0", port: opts.wsPort ?? 7401 });
 
@@ -78,6 +82,8 @@ export function startBridge(opts: BridgeOptions): Promise<Bridge> {
     // Ticks are the bulk of the traffic: forward them untouched. Hello and events are parsed to keep the cache.
     if (line.startsWith('{"type":"tick"')) {
       lastTick = line;
+      if (line.includes('"curve":{')) lastCurveTick = line;
+      trace.push(line);
       broadcast(line, true);
       return;
     }
@@ -88,6 +94,7 @@ export function startBridge(opts: BridgeOptions): Promise<Bridge> {
         delete h["events"];
         hello = h;
         lastTick = undefined;
+        lastCurveTick = undefined;
         broadcast(helloMsg() ?? line, false);
       } catch {
         log("bad hello line from telemd, ignored");
@@ -161,6 +168,8 @@ export function startBridge(opts: BridgeOptions): Promise<Bridge> {
     const h = helloMsg();
     if (h && up) {
       ws.send(h);
+      if (trace.length > 0) ws.send(trace.message());
+      if (lastCurveTick && lastCurveTick !== lastTick) ws.send(lastCurveTick);
       if (lastTick) ws.send(lastTick);
     }
     ws.on("message", (data) => {

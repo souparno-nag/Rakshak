@@ -56,3 +56,14 @@ test("the link message sets telemdUp and a tick sets it again", () => {
   applyMessage(s, { type: "link", telemd: false, target: "x", since_ms: 0 }, 0);
   expect(s.telemdUp).toBe(false);
 });
+
+test("the bridge's history gives a late page its trace and its markers", () => {
+  const s = emptySnapshot();
+  applyMessage(s, hello([ev(1, 30, "atp.A", "STATUS", "IndS"), ev(2, 60, "atp.A", "CMD", "SB")]), 0);
+  expect(s.markers.length).toBe(0);                       // no trace yet: positions unknown
+  const points: [number, number, number][] = [];
+  for (let i = 0; i <= 100; i++) points.push([i, 1000 + i * 20, 20]);
+  applyMessage(s, { type: "history", points }, 0);
+  expect(s.history.length).toBe(101);
+  expect(s.markers.map((m) => [m.kind, m.pos])).toEqual([["I", 1600], ["SB", 2200]]);
+});

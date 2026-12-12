@@ -45,7 +45,7 @@ export function DistanceSpeedGraph({ hello, tick, curve, history, markers }: Dis
   const gridX: number[] = [];
   for (let m = Math.ceil(lo / 500) * 500; m <= hi; m += 500) gridX.push(m);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Distance-speed graph" style={{ width: "100%" }}>
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Distance-speed graph" style={{ width: "100%", maxHeight: "36vh" }}>
       {[0, 20, 40, 60, 80, 100, 120, 140].map((v) => (
         <g key={v}>
           <line x1={L} x2={W - R} y1={y(v / 3.6)} y2={y(v / 3.6)} stroke={colour.grid} />

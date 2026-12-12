@@ -61,6 +61,12 @@ export function applyMessage(s: Snapshot, m: Incoming, wallMs: number): void {
       s.events = m.events.slice(-MAX_EVENTS);
       for (const e of s.events) addMarker(s, e);
       break;
+    case "history":
+      // the bridge's trace of this run: it is at least as complete as ours, and the markers are re-derived from the events
+      s.history = m.points.map(([t, pos, v]) => ({ t, pos, v }));
+      s.markers = [];
+      for (const e of s.events) addMarker(s, e);
+      break;
     case "event":
       if (!s.events.some((e) => e.id === m.id)) {
         s.events.push(m);

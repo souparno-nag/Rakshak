@@ -8,7 +8,7 @@ All train, track and brake parameters are illustrative.
 
 ## Status
 
-Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal).
+Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal), M4 (`telemd`, the Node bridge and the browser DMI with the observer view).
 
 ## Build and run (M0)
 
@@ -76,6 +76,39 @@ scripts/m3b_check.sh perm                  # device permissions as uid 1002
 `faultctl kill <name>` reads `/tmp/rakshak/run/<name>.pid` (`braked`, `inputd`, `atp-a`, `atp-b`, `simd`, `trackd`).
 Check the device permissions: `on -u 1002:1002 cat /dev/rakshak/brake` fails with "Permission denied" (EACCES) and
 `cat /dev/rakshak/brake-status` works. See `docs/ARCHITECTURE.md` for where the code departs from the brief.
+
+### The DMI and the observer view (M4)
+
+Three pieces, none of them vital: `telemd` on the target (TCP 7400), the bridge on the host (TCP 7400 to WebSocket 7401) and the
+browser page. `start_dev.sh` already starts `telemd`. On the host (Node 20 or later; `TARGET` comes from `.env`):
+
+```sh
+ssh root@<ip> /data/rakshak/bin/start_dev.sh spad     # scenario runs on the target
+cd host/bridge && npm install && npm run dev          # WebSocket on :7401, reconnects to telemd every second
+cd host/dmi    && npm install && npm run dev          # http://localhost:5173 (set VITE_BRIDGE_URL to use another bridge)
+```
+
+The left pane is the cab display (speed dial, permitted-speed hook, target distance, planning area for the next 4 km, cab signal,
+mode, brake and radio badges, fault banner, ACK, SOS, OVERRIDE, and throttle and brake in MANUAL); the right pane is the
+observer view (line schematic 0 to 12 km, distance-speed graph with the P and EBI curves and the I/W/SB/EB markers, both
+channels side by side with the last 8 hex digits of the digest, the `braked` state and counters, the event log).
+If the link to `telemd` or the bridge goes away the DMI freezes and says LINK LOST; it reconnects by itself. Killing `telemd`
+does not change what Rakshak does (`scripts/m4_check.sh isolate`).
+
+```
+telemd [-p port] [-v] [-h]          bridge: npm run dev | npm run build && npm start | npm test | npm run watch
+```
+
+| Where | Command | What it checks |
+|---|---|---|
+| `host/bridge` | `npm test` | forwarding, reconnect, link messages, cached hello and events, command filter (fake telemd) |
+| `host/bridge` | `npm run watch` | a browserless client: link changes, events and the tick rate |
+| `host/dmi` | `npm test` | status hold (1 s), event and marker bookkeeping, banners, next signal, MRSP steps |
+| `host/dmi` | `npm run build` | type check and production build |
+| repo | `scripts/m4_check.sh isolate` | `spad` with `telemd` killed at t = 25 s and started again 12 s later; the bridge's view and simd's summary |
+
+Colours, type sizes and spacing for the DMI are all in `host/dmi/src/tokens.ts`. The wire protocol is in the brief (8.4) with the
+departures in `docs/ARCHITECTURE.md` (M4).
 
 ### Target directory
 

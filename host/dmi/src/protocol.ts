@@ -70,7 +70,10 @@ export interface Tick {
 export interface EventMsg { type: "event"; id: number; k: number; t: number; src: string; code: string; detail: string }
 export interface LinkMsg { type: "link"; telemd: boolean; target: string; since_ms: number }
 
-export type Incoming = Hello | Tick | EventMsg | LinkMsg;
+/* The speed trace of the run so far, sent by the bridge to a client that connects mid-run: [t, position m, speed m/s]. */
+export interface HistoryMsg { type: "history"; points: [number, number, number][] }
+
+export type Incoming = Hello | Tick | EventMsg | LinkMsg | HistoryMsg;
 
 export type Command =
   | { type: "pilot"; mode: "auto" | "manual"; throttle: number; brake: number }

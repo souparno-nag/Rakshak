@@ -46,7 +46,7 @@ export function PlanningArea({ hello, tick, curve, pos, dim }: PlanningAreaProps
   const tgt = curve && curve.tgt_kind !== 0 ? curve.tgt_pos : null;
   const gridM = [500, 1000, 2000, 3000, 4000];
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Planning area, next 4 kilometres" style={{ width: "100%", opacity: dim ? 0.5 : 1 }}>
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Planning area, next 4 kilometres" style={{ width: "100%", maxHeight: "38vh", opacity: dim ? 0.5 : 1 }}>
       <rect x={PX0} y={Y1} width={PX1 - PX0} height={Y0 - Y1} fill="none" stroke={colour.border} />
       {gridM.map((d) => (
         <g key={d}>
