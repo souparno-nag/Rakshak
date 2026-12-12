@@ -13,7 +13,7 @@ for r in $RUNS; do
     rm -rf "$ROOT/build/runs/$r"
     scp -q -r $OPTS "root@$TARGET:/tmp/rakshak/logs/$r" "$ROOT/build/runs/$r"
     mkdir -p "$ROOT/docs/runs/$r"
-    for f in summary.csv braked.csv faults.csv campaign.csv run.meta braked_status.txt perm.txt; do
+    for f in summary.csv braked.csv faults.csv campaign.csv run.meta braked_status.txt perm.txt slm_status.txt slm_slog2.txt launch_compare.txt; do
         [ -f "$ROOT/build/runs/$r/$f" ] && cp "$ROOT/build/runs/$r/$f" "$ROOT/docs/runs/$r/"
     done
     echo "fetched $r"

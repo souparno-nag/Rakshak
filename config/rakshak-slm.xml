@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Rakshak under the QNX System Launch and Monitor (SLM). It reproduces scripts/start_dev.sh and scripts/rk_launch.sh:
+  the same binaries, arguments, users, FIFO/RR priorities, CPUs (runmask = 1 << cpu) and start order.
+  Tags checked against the QNX 8.0 reference for slm (utilities, "slm"), not written from memory:
+    command, args, user, priority, runmask, ability, depend, waitfor, repair, stdout, stderr.
+  Paths use the default RAKSHAK_DIR; scripts/start_slm.sh substitutes another directory with sed before it starts slm.
+
+  How the script's behaviour maps to SLM:
+    on -p 55f -C 1            <SLM:priority>55f</SLM:priority>  <SLM:runmask>0x2</SLM:runmask>
+    on -u 1004:1004           <SLM:user>1004:1004</SLM:user>
+    on -A connection,allow,nonroot   <SLM:ability>connection,allow,nonroot</SLM:ability>   (same syntax as on -A)
+    start order               a chain of <SLM:depend>: braked, simd, trackd, atp-a, atp-b, inputd, telemd.
+    waitfor /dev/...          <SLM:waitfor wait="pathname">   (start_dev.sh waits for the same two paths)
+    restart.sh                <SLM:repair>restart</SLM:repair>
+
+  Every depend is state="stateless": when a component dies and is restarted, the components that depend on it keep running.
+  That is what restart.sh does (it starts only the one process that died) and what the design needs (brief 7.5): a killed
+  braked or inputd must not take the channels with it, and a killed channel must not restart anything else.
+  The dependencies only give the start order. simd has repair "none": it ends normally when the scenario is over, and SLM
+  counts every exit that it did not ask for as abnormal, so "restart" would start the scenario again.
+  The scenario comes from the file written by start_slm.sh (simd and trackd -S), so this file stays the same for every run.
+-->
+<SLM:system>
+
+  <!-- 1. braked: the 2oo2 voter. Starts as root (it needs the path space), opens /dev/rakshak/brake for uid/gid 1001 itself. -->
+  <SLM:component name="braked">
+    <SLM:command>/data/rakshak/bin/braked</SLM:command>
+    <SLM:args>-u 1001 -g 1001</SLM:args>
+    <SLM:priority>55f</SLM:priority>
+    <SLM:runmask>0x2</SLM:runmask>
+    <SLM:stdout iomode="a">/tmp/rakshak/logs/braked.out</SLM:stdout>
+    <SLM:stderr iomode="a">/tmp/rakshak/logs/braked.out</SLM:stderr>
+    <SLM:waitfor wait="pathname">/dev/rakshak/brake</SLM:waitfor>
+    <SLM:repair>restart</SLM:repair>
+  </SLM:component>
+
+  <!-- 2. simd: the plant and the pilot. Not restarted: when it dies or ends, the run is over (brief 7.2). -->
+  <SLM:component name="simd">
+    <SLM:depend state="stateless">braked</SLM:depend>
+    <SLM:command>/data/rakshak/bin/simd</SLM:command>
+    <SLM:args>-S /data/rakshak/config/scenario</SLM:args>
+    <SLM:user>1004:1004</SLM:user>
+    <SLM:priority>54f</SLM:priority>
+    <SLM:runmask>0x1</SLM:runmask>
+    <SLM:stdout iomode="a">/tmp/rakshak/logs/simd.out</SLM:stdout>
+    <SLM:stderr iomode="a">/tmp/rakshak/logs/simd.out</SLM:stderr>
+    <SLM:repair>none</SLM:repair>
+  </SLM:component>
+
+  <!-- 3. trackd: signals and radio. -->
+  <SLM:component name="trackd">
+    <SLM:depend state="stateless">simd</SLM:depend>
+    <SLM:command>/data/rakshak/bin/trackd</SLM:command>
+    <SLM:args>-S /data/rakshak/config/scenario</SLM:args>
+    <SLM:user>1004:1004</SLM:user>
+    <SLM:priority>30f</SLM:priority>
+    <SLM:runmask>0x1</SLM:runmask>
+    <SLM:stdout iomode="a">/tmp/rakshak/logs/trackd.out</SLM:stdout>
+    <SLM:stderr iomode="a">/tmp/rakshak/logs/trackd.out</SLM:stderr>
+    <SLM:waitfor wait="pathname">/dev/shmem/rakshak_world</SLM:waitfor>
+    <SLM:repair>restart</SLM:repair>
+  </SLM:component>
+
+  <!-- 4. Channel A. -->
+  <SLM:component name="atp-a">
+    <SLM:depend state="stateless">trackd</SLM:depend>
+    <SLM:command>/data/rakshak/bin/atp</SLM:command>
+    <SLM:args>-c A</SLM:args>
+    <SLM:user>1001:1001</SLM:user>
+    <SLM:priority>50f</SLM:priority>
+    <SLM:runmask>0x4</SLM:runmask>
+    <SLM:stdout iomode="a">/tmp/rakshak/logs/atp-a.out</SLM:stdout>
+    <SLM:stderr iomode="a">/tmp/rakshak/logs/atp-a.out</SLM:stderr>
+    <SLM:repair>restart</SLM:repair>
+  </SLM:component>
+
+  <!-- 5. Channel B. The dependency on atp-a only fixes the start order (A, then B), as in start_dev.sh. -->
+  <SLM:component name="atp-b">
+    <SLM:depend state="stateless">atp-a</SLM:depend>
+    <SLM:command>/data/rakshak/bin/atp</SLM:command>
+    <SLM:args>-c B</SLM:args>
+    <SLM:user>1001:1001</SLM:user>
+    <SLM:priority>50f</SLM:priority>
+    <SLM:runmask>0x8</SLM:runmask>
+    <SLM:stdout iomode="a">/tmp/rakshak/logs/atp-b.out</SLM:stdout>
+    <SLM:stderr iomode="a">/tmp/rakshak/logs/atp-b.out</SLM:stderr>
+    <SLM:repair>restart</SLM:repair>
+  </SLM:component>
+
+  <!-- 6. inputd: uid 1003 pulses the channels of uid 1001, which needs the CONNECTION ability (brief 12). -->
+  <SLM:component name="inputd">
+    <SLM:depend state="stateless">atp-b</SLM:depend>
+    <SLM:command>/data/rakshak/bin/inputd</SLM:command>
+    <SLM:ability>connection,allow,nonroot</SLM:ability>
+    <SLM:user>1003:1003</SLM:user>
+    <SLM:priority>52f</SLM:priority>
+    <SLM:runmask>0x2</SLM:runmask>
+    <SLM:stdout iomode="a">/tmp/rakshak/logs/inputd.out</SLM:stdout>
+    <SLM:stderr iomode="a">/tmp/rakshak/logs/inputd.out</SLM:stderr>
+    <SLM:repair>restart</SLM:repair>
+  </SLM:component>
+
+  <!-- 7. telemd: non-vital telemetry for the DMI. Nothing depends on it. -->
+  <SLM:component name="telemd">
+    <SLM:depend state="stateless">inputd</SLM:depend>
+    <SLM:command>/data/rakshak/bin/telemd</SLM:command>
+    <SLM:args>-p 7400</SLM:args>
+    <SLM:user>1002:1002</SLM:user>
+    <SLM:priority>10r</SLM:priority>
+    <SLM:runmask>0x1</SLM:runmask>
+    <SLM:stdout iomode="a">/tmp/rakshak/logs/telemd.out</SLM:stdout>
+    <SLM:stderr iomode="a">/tmp/rakshak/logs/telemd.out</SLM:stderr>
+    <SLM:repair>restart</SLM:repair>
+  </SLM:component>
+
+  <SLM:module name="rakshak">
+    <SLM:member>braked</SLM:member>
+    <SLM:member>simd</SLM:member>
+    <SLM:member>trackd</SLM:member>
+    <SLM:member>atp-a</SLM:member>
+    <SLM:member>atp-b</SLM:member>
+    <SLM:member>inputd</SLM:member>
+    <SLM:member>telemd</SLM:member>
+  </SLM:module>
+
+</SLM:system>

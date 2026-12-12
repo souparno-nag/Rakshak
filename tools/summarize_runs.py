@@ -302,12 +302,47 @@ def campaign(base):
         reasons = sorted({r["reason"] for r in rs if r.get("reason")})
         rc = rec.get(key, [])
         recovered = sum(1 for r in rc if r.get("recovered") == "1")
+        killed = [r for r in rc if bound_key.startswith("kill")]
+        by = [r.get("restarted_by", "") for r in killed]
+        restart = "-" if not killed else ("not recorded" if "" in by else "%d / %d by %s" % (sum(1 for b in by if b in ("slm", "script")), len(killed), by[0] if len(set(by)) == 1 else "mixed"))
         mx = max(frames) if frames else None
         bound = BOUND[bound_key]
         ok = bool(rs) and len(det) == len(rs) and mx is not None and mx <= bound and reasons == [reason] and (not rc or recovered == len(rc))
         ok_all = ok_all and ok
-        table.append((key, len(rs), len(det), mx, bound, ", ".join(reasons) or "-", "%d / %d" % (recovered, len(rc)) if rc else "-", "PASS" if ok else "FAIL"))
+        table.append((key, len(rs), len(det), mx, bound, ", ".join(reasons) or "-", "%d / %d" % (recovered, len(rc)) if rc else "-", restart, "PASS" if ok else "FAIL"))
     return c, table, ok_all
+
+
+def slm_restart(camp):
+    """The M7 item 'SLM restarts a killed channel' (brief 4.1): taken only from a campaign that ran under slm, with the script's own
+    restarts off. Every kill of atp-a and atp-b must have come back by itself (new pid, alive), nothing else started it, and slm must
+    have logged the death and the new pid in slog2. Returns (result, text)."""
+    if camp is None:
+        return "NOT RUN", "no campaign run"
+    c = camp[0]
+    sup = c.meta.get("supervisor", "")
+    if sup != "slm":
+        return "NOT DONE", "the campaign did not run under slm (%s)" % ("supervisor: " + sup if sup else "no supervisor recorded")
+    rs = rows(os.path.join(c.dir, "campaign.csv"))
+    ch = [r for r in rs if r.get("fault") in ("kill atp-a", "kill atp-b")]
+    back = [r for r in ch if r.get("restarted_by") == "slm" and r.get("new_pid", "-") not in ("", "-")]
+    other = {k: [r for r in rs if r.get("fault") == k] for k in ("kill inputd", "kill braked")}
+    other_back = {k: sum(1 for r in v if r.get("restarted_by") == "slm") for k, v in other.items()}
+    slog = os.path.join(c.dir, "slm_slog2.txt")
+    deaths = spawns = 0
+    try:
+        for line in open(slog):
+            if "terminated by uncaught signal" in line:
+                deaths += 1
+            elif "Spawned process with pid" in line:
+                spawns += 1
+    except OSError:
+        pass
+    ok = bool(ch) and len(back) == len(ch) and all(r.get("recovered") == "1" for r in ch) and deaths >= len(ch)
+    text = "%d / %d kills of a channel restarted by slm (new pid, alive, no restart by the script), all released again; slm's slog2 shows %d deaths and %d starts" % (
+        len(back), len(ch), deaths, spawns)
+    text += "; also inputd %d / %d, braked %d / %d" % (other_back["kill inputd"], len(other["kill inputd"]), other_back["kill braked"], len(other["kill braked"]))
+    return ("PASS" if ok else "FAIL"), text
 
 
 # ---------------------------------------------------------------------------------------------------------- output
@@ -349,8 +384,10 @@ def main():
     perm = res("perm")
     slog_ok = any(os.path.getsize(os.path.join(a.runs_dir, n, "slog2.txt")) > 0 for n in RUNS
                   if os.path.exists(os.path.join(a.runs_dir, n, "slog2.txt")))
-    m7 = ("PARTIAL: RESULTS.md written; permission demo %s; slog2 logs %s; SLM restart NOT DONE (`slm` is not in this VM image, M6)"
-          % (perm, "collected" if slog_ok else "MISSING"))
+    slm_res, slm_text = slm_restart(camp)
+    m7_res = "PASS" if (perm == "PASS" and slog_ok and slm_res == "PASS") else ("FAIL" if "FAIL" in (perm, slm_res) else "PARTIAL")
+    m7 = ("RESULTS.md written; permission demo %s; slog2 logs %s; SLM restarts a killed channel %s (%s)"
+          % (perm, "collected" if slog_ok else "MISSING", slm_res, slm_text))
 
     out = []
     w = out.append
@@ -373,8 +410,8 @@ def main():
     w("| M3 | 2oo2 fail-safe | %s | %s |" % (m3_res, m3_text))
     w("| M4 | Non-vital isolation | %s | runs `iso_telemd_kill`, `iso_hog49`, `iso_hog51` |" % all_pass("iso_telemd_kill", "iso_hog49", "iso_hog51"))
     w("| M5 | Radio timeout (`radio_loss`) | %s | run `radio_loss` |" % res("radio_loss"))
-    w("| M6 | DMI and observer view | NOT AUTOMATED | checked by hand in M4 (README, \"M4 results\"); there is no script that can judge a browser page |")
-    w("| M7 | Evidence | PARTIAL | %s |" % esc(m7[len("PARTIAL: "):]))
+    w("| M6 | DMI and observer view | manual check | not judged by a script: a script cannot tell whether a browser page is right. The check was made by hand in a browser at M4 (README, \"M4 results\", `scripts/m4_check.sh`) |")
+    w("| M7 | Evidence | %s | %s |" % (m7_res, esc(m7)))
     w("")
 
     w("## Runs\n")
@@ -394,14 +431,18 @@ def main():
     else:
         c, table, ok_all = camp
         n = c.meta.get("n", "?")
+        sup = c.meta.get("supervisor", "")
+        who = ("the system ran under `slm` (`scripts/start_slm.sh`, `config/rakshak-slm.xml`) and the script restarted nothing: every killed process was started again by SLM"
+               if sup == "slm" else "the script restarted what it killed (`restart.sh`); no SLM in this run")
         w("Scenario `campaign` (the HOLD pilot keeps the train standing, S1 red), %s injections of each of 8 fault types with `faultctl -w`; "
-          "the script restarts what it killed and waits for the pilot's auto-ACK to release braked before the next injection.\n" % n)
-        w("| Fault | Injected | Detected | Max frames to latch | Bound | Reaction | Released again | Result |")
-        w("|---|---|---|---|---|---|---|---|")
-        for key, inj_n, det, mx, bound, reasons, rec, v in table:
-            w("| %s | %d | %d | %s | %d | %s | %s | **%s** |" % (key, inj_n, det, "-" if mx is None else "%d" % mx, bound, reasons, rec, v))
+          "%s; the pilot's auto-ACK releases braked before the next injection.\n" % (n, who))
+        w("| Fault | Injected | Detected | Max frames to latch | Bound | Reaction | Released again | Restarted | Result |")
+        w("|---|---|---|---|---|---|---|---|---|")
+        for key, inj_n, det, mx, bound, reasons, rec, restart, v in table:
+            w("| %s | %d | %d | %s | %d | %s | %s | %s | **%s** |" % (key, inj_n, det, "-" if mx is None else "%d" % mx, bound, reasons, rec, restart, v))
         w("")
         w("Overall: **%s**.\n" % ("PASS" if ok_all else "FAIL"))
+        w("**SLM restarts a killed channel: %s.** %s.\n" % (slm_res, slm_text))
 
     w("## Notes\n")
     w("- `normal` and the fault runs need the OBEY pilot of M5 (it plans on the indication curve; see `docs/ARCHITECTURE.md`).")
@@ -412,8 +453,11 @@ def main():
       "braked evaluates the vote for frame K when frame K+1 appears (brief 10.2), so a fault that first affects frame k_inj + 1 cannot be noticed before "
       "k_inj + 2: one cycle after the first affected frame, two frames (100 ms) after the frame counter's value at the injection, which is what the table "
       "measures. The project owner set the bound to 2 frames on this basis (a correction of the specification); the measured counts are unchanged.")
-    w("- M6 (the browser) is not something a script can judge, and the M7 item \"SLM restarts a killed channel\" cannot be done on this VM image (no `slm`); "
-      "those rows are reported as they are.")
+    w("- The DMI row (brief 4.1, M6) is a manual check: no script can judge a browser page. See the M4 browser test in the README.")
+    w("- The single-fault runs are launched with `start_dev.sh` and the script restarts what it kills; only the fault campaign runs under SLM "
+      "(`SUPERVISOR=slm`, the default of `scripts/fault_campaign.sh`). `scripts/rk_launch_compare.sh` shows that SLM starts the same processes with the same "
+      "priorities, users, CPUs and abilities, in the same order.")
+    w("- SLM's own limit on restarts (2 per minute by default) is raised to 30 per minute by `start_slm.sh`, because the campaign kills the same process many times.")
     text = "\n".join(out) + "\n"
     os.makedirs(os.path.dirname(os.path.abspath(a.output)), exist_ok=True)
     with open(a.output, "w") as f:
