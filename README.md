@@ -12,12 +12,25 @@ Milestone M0: repository skeleton and build/deploy plumbing only. No Rakshak log
 
 ## Build and run (M0)
 
+The target VM's IP changes when it is rebuilt (`mkqnximage --getip`). It lives in one place, `.env`:
+
 ```sh
+cp .env.example .env      # then edit TARGET if the VM's IP changed
 source ~/qnx800/qnxsdp-env.sh
-make qnx                                   # builds build/qnx-x86_64/hello
-scripts/deploy.sh <target-ip>              # copies binaries to $RAKSHAK_DIR/bin (default /data/rakshak)
-scripts/run_remote.sh <target-ip> hello    # runs it on the target
+make qnx                  # builds build/qnx-x86_64/hello
+make deploy               # or: scripts/deploy.sh [ip]   (uses TARGET from .env)
+scripts/run_remote.sh hello   # or: scripts/run_remote.sh <ip> hello
 ```
+
+`TARGET=<ip> make deploy` and an explicit IP argument both override `.env`.
+
+### Target directory
+
+`RAKSHAK_DIR=/data/rakshak`. On the QEMU VM (checked 12 Dec 2026) `/data` is a writable 63 MB disk partition, so files survive reboots. `/tmp/rakshak` would be lost on reboot; set `RAKSHAK_DIR=/tmp/rakshak` in `.env` only if `/data` is unavailable. Logs and pid files go to `/tmp/rakshak/logs` and `/tmp/rakshak/run` regardless (brief §13.3).
+
+### Target tools (checked on the VM)
+
+`on`, `slay`, `waitfor` and `slog2info` are present. **`slm` is not present** in this VM image, so the dev launch path (`scripts/start_dev.sh`, brief §13.4) is the one to use for now; the SLM config (§13.5) will need an image that includes it.
 
 ## License
 
