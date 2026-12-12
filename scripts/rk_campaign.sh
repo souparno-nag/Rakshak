@@ -27,7 +27,7 @@ sleep 2
 # type: command words ; process to restart afterwards
 for spec in "kill atp-a|atp-a" "kill atp-b|atp-b" "stall atp-a 2|" "stall atp-b 2|" "corrupt a|" "corrupt b|" "kill inputd|inputd" "kill braked|braked"; do
     cmd=${spec%%|*}; again=${spec##*|}
-    name=$(echo "$cmd" | tr ' ' '_')
+    name=$(echo "$cmd" | awk '{print $1" "$2}')
     i=1
     while [ $i -le $N ]; do
         ready=1; wait_run 90 || ready=0

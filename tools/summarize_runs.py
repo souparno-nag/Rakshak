@@ -1,0 +1,415 @@
+#!/usr/bin/env python3
+"""Summarise the runs fetched by scripts/run_scenarios.sh and scripts/fault_campaign.sh into docs/RESULTS.md.
+
+usage: summarize_runs.py [runs_dir] [-o docs/RESULTS.md]      (default runs_dir: build/runs)
+
+One row per run: what the brief expects, what the logs show, PASS or FAIL, where the train stopped relative to the end of
+authority (EOA), where indication (I), warning (W), service brake (SB) and emergency brake (EB) first came, and which latch
+reasons braked recorded. Then the fault campaign table and the MVP rows of brief section 4.1.
+
+Results are in frames (50 ms cycles), counts, metres and simulated seconds only: no wall-clock latencies and no OS timings
+(QNX licence clause 4.6(i), brief 2.3). The expectations are written here, not in the logs; a run that is missing shows as
+NOT RUN, never as PASS. Nothing here adjusts an expectation to fit a result.
+"""
+import argparse
+import csv
+import os
+import sys
+from collections import OrderedDict, defaultdict
+
+# Bounds from brief 4.1 (M3) in frames. "frames" is the growth of the frame counter, or braked's tick counter / 5 when the frame
+# counter stands still (inputd killed), between the injection and the latch. A bound is exact: no allowance is added.
+BOUND = {"kill_channel": 0, "stall": 1, "corrupt": 1, "kill_inputd": 3, "kill_braked": 1}
+
+
+def rows(path):
+    try:
+        with open(path, newline="") as f:
+            return list(csv.DictReader(f))
+    except OSError:
+        return []
+
+
+def num(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+class Run:
+    def __init__(self, base, name):
+        self.name = name
+        self.dir = os.path.join(base, name)
+        self.present = os.path.isdir(self.dir)
+        if not self.present:
+            return
+        self.meta = {}
+        try:
+            for line in open(os.path.join(self.dir, "run.meta")):
+                if "=" in line:
+                    k, v = line.strip().split("=", 1)
+                    self.meta[k] = v
+        except OSError:
+            pass
+        s = rows(os.path.join(self.dir, "summary.csv"))
+        self.s = s[-1] if s else {}
+        self.braked = rows(os.path.join(self.dir, "braked.csv"))
+        self.faults = rows(os.path.join(self.dir, "faults.csv"))
+        self.simd = rows(os.path.join(self.dir, "simd.csv"))
+        self.latches = [r for r in self.braked if r.get("event") == "LATCH"]
+        self.releases = [r for r in self.braked if r.get("event") == "RELEASED"]
+
+    # -- fields of the simd summary
+    def f(self, key):
+        return num(self.s.get(key))
+
+    @property
+    def stop(self):
+        return self.f("stop_pos_m")
+
+    @property
+    def eoa(self):
+        return self.f("eoa_m")
+
+    @property
+    def margin(self):
+        return self.f("margin_to_eoa_m")
+
+    @property
+    def spads(self):
+        return int(self.f("spads") or 0)
+
+    @property
+    def end(self):
+        return self.s.get("end_reason", "?")
+
+    def first(self, which):
+        return num(self.s.get("first_%s_m" % which))
+
+    def latch_text(self):
+        if not self.latches:
+            return "none"
+        out = []
+        for r in self.latches:
+            ch = r.get("channel", "-1")
+            out.append("%s%s @k%s" % (r["reason"], "" if ch in ("-1", "") else "(" + "AB"[int(ch)] + ")", r["k"]))
+        return ", ".join(out)
+
+    def positions_text(self):
+        def p(x):
+            return "-" if x is None else "%.0f" % x
+        return "I %s / W %s / SB %s / EB %s" % tuple(p(self.first(k)) for k in ("I", "W", "SB", "EB"))
+
+    def stop_text(self):
+        if self.stop is None:
+            return "no summary"
+        return "stop %.1f m, EOA %.0f m, margin %.1f m (%s)" % (self.stop, self.eoa, self.margin, self.end)
+
+    def speed_at(self, pos_m):
+        prev = None
+        for r in self.simd:
+            x, v = num(r.get("front_m")), num(r.get("v_kmh"))
+            if x is None or v is None:
+                continue
+            if prev is not None and prev[0] < pos_m <= x:
+                return v
+            prev = (x, v)
+        return None
+
+    def first_cmd_time(self, cmd):
+        for r in self.simd:
+            if r.get("rak_cmd") == str(cmd) and r.get("failsafe") == "0" and (num(r.get("v_kmh")) or 0) > 0:
+                return num(r["t_s"])
+        return None
+
+    def restarted_after_stop(self):
+        moved = stopped = False
+        for r in self.simd:
+            v = num(r.get("v_kmh")) or 0
+            if v > 1:
+                if stopped:
+                    return True
+                moved = True
+            elif moved and v == 0:
+                stopped = True
+        return False
+
+    def fault_rows(self):
+        return [r for r in self.faults if r.get("fault") not in ("cpuhog", "ack")]
+
+
+# ---------------------------------------------------------------------------------------------------------- expectations
+# Each function returns (expected text, [(check text, ok)], observed text).
+
+def exp_normal(r):
+    return ("no SB or EB (after the start-up EB), no latch, no SPAD; stops before S6",
+            [("no SB", r.first("SB") is None), ("no EB", r.first("EB") is None), ("no latch", not r.latches),
+             ("no SPAD", r.spads == 0), ("stopped before S6", r.margin is not None and r.margin > 0),
+             ("ended at standstill", r.end == "standstill_at_target")],
+            "%s; %s; latches: %s" % (r.stop_text(), r.positions_text(), r.latch_text()))
+
+
+def exp_spad(r):
+    i, w, sb = r.first("I"), r.first("W"), r.first("SB")
+    return ("IndS, WaS, then SB; stops before S2 (3,000 m); no EB",
+            [("I, W, SB in order", None not in (i, w, sb) and i < w <= sb), ("no EB", r.first("EB") is None),
+             ("stopped before S2", r.margin is not None and r.margin > 0), ("no SPAD", r.spads == 0)],
+            "%s; %s" % (r.stop_text(), r.positions_text()))
+
+
+def exp_sbfail(r):
+    return ("service brake failed: EB at the EBI; stops before S2",
+            [("EB commanded", r.first("EB") is not None), ("stopped before S2", r.margin is not None and r.margin > 0), ("no SPAD", r.spads == 0)],
+            "%s; %s" % (r.stop_text(), r.positions_text()))
+
+
+def exp_curve(r):
+    sb, v = r.first("SB"), r.speed_at(4200.0)
+    return ("SB before the 75 km/h curve at 4,200 m; at most 80 km/h at 4,200 m; no EB",
+            [("SB before 4,200 m", sb is not None and sb < 4200), ("at most 80 km/h at 4,200 m", v is not None and v <= 80.0),
+             ("no EB", r.first("EB") is None)],
+            "%s; speed at 4,200 m: %s; run ended at %s s" % (r.positions_text(), "-" if v is None else "%.1f km/h" % v, r.s.get("sim_time_s", "?")))
+
+
+def exp_radio(r):
+    t = r.first_cmd_time(1)
+    return ("radio off from t = 60 to 80 s: SB from about t = 66 s to standstill; ACK; continues; stops at S3 (6,000 m)",
+            [("first SB between t = 64 and 70 s", t is not None and 64.0 <= t <= 70.0), ("continued after the stop", r.restarted_after_stop()),
+             ("stopped before S3", r.margin is not None and r.margin > 0), ("no SPAD", r.spads == 0)],
+            "first SB at t = %s s; %s; %s" % ("-" if t is None else "%.1f" % t, r.stop_text(), r.positions_text()))
+
+
+def exp_iso_telemd(r):
+    killed = any(x.get("fault") == "kill" and x.get("arg") == "telemd" for x in r.faults)
+    return ("telemd killed at t = 20 s: the train still stops before S2, no EB",
+            [("telemd was killed", killed), ("stopped before S2", r.margin is not None and r.margin > 0), ("no EB", r.first("EB") is None),
+             ("no SPAD", r.spads == 0)],
+            "%s; %s" % (r.stop_text(), r.positions_text()))
+
+
+def exp_iso_hog49(r):
+    hog = any(x.get("fault") == "cpuhog" for x in r.faults)
+    return ("cpuhog at priority 49 on CPUs 2 and 3 for 20 s: 0 missed votes (no TIMEOUT), no EB, stops before S2",
+            [("hog was started", hog), ("no latch (0 TIMEOUT)", not r.latches), ("no EB", r.first("EB") is None),
+             ("stopped before S2", r.margin is not None and r.margin > 0)],
+            "%s; latches: %s" % (r.stop_text(), r.latch_text()))
+
+
+def exp_iso_hog51(r):
+    first = r.latches[0]["reason"] if r.latches else None
+    k0 = int(r.latches[0]["k"]) if r.latches else 0
+    rel = [x for x in r.releases if int(x["k"]) > k0]
+    return ("cpuhog at priority 51 on CPU 2 for 5 s: TIMEOUT, then EB; auto-ACK releases; stops before S2",
+            [("first latch is TIMEOUT", first == "TIMEOUT"), ("EB applied", r.first("EB") is not None), ("released again after the latch", bool(rel)),
+             ("stopped before S2", r.margin is not None and r.margin > 0), ("no SPAD", r.spads == 0)],
+            "%s; %s; latches: %s; releases after the first latch: %d" % (r.stop_text(), r.positions_text(), r.latch_text(), len(rel)))
+
+
+def fault_run(reason, bound, what, fault_key=None):
+    def f(r):
+        fr = r.fault_rows()
+        x = fr[0] if fr else {}
+        det = x.get("detected") == "1"
+        frames = num(x.get("frames"))
+        k0 = int(r.latches[0]["k"]) if r.latches else 0
+        later = [y for y in r.releases if int(y["k"]) > k0] if r.latches else r.releases[1:]
+        checks = [("injected", bool(x)), ("detected", det), ("reaction is %s" % reason, x.get("reason") == reason),
+                  ("within %d frame(s)" % bound, frames is not None and frames <= bound),
+                  ("released again by the pilot's ACK", bool(later)),
+                  ("stopped before S2 afterwards", r.margin is not None and r.margin > 0), ("no SPAD", r.spads == 0)]
+        return ("%s: %s within %d frame(s); EB; released by the auto-ACK after the restart; the mission ends at S2" % (what, reason, bound), checks,
+                "detected by %s after %s frame(s) (k=%s, braked ticks %s); %s; %s" %
+                (x.get("reason", "-"), x.get("frames", "-"), x.get("k", "-"), x.get("ticks", "-") or "-", r.stop_text(), r.positions_text()))
+    return f
+
+
+def exp_perm(r):
+    try:
+        text = open(os.path.join(r.dir, "perm.txt")).read()
+    except OSError:
+        text = ""
+    sec = text.split("--- ")
+    def part(title):
+        for s in sec:
+            if s.startswith(title):
+                return s
+        return ""
+    denied = part("as uid 1002: cat /dev/rakshak/brake\n")
+    status = part("as uid 1002: cat /dev/rakshak/brake-status")
+    atp = part("as uid 1001")
+    return ("uid 1002 cannot open /dev/rakshak/brake; can read brake-status; uid 1001 can open the brake device",
+            [("uid 1002: brake refused", "ermission denied" in denied or "EACCES" in denied), ("uid 1002: brake-status readable", "state=" in status),
+             ("uid 1001: brake opens", "opened" in atp)],
+            "; ".join(l.strip() for l in (denied.splitlines()[1:3] + atp.splitlines()[1:2]) if l.strip()))
+
+
+RUNS = OrderedDict([
+    ("normal", ("normal", exp_normal)),
+    ("spad", ("spad", exp_spad)),
+    ("spad_sbfail", ("spad_sbfail", exp_sbfail)),
+    ("curve_overspeed", ("curve_overspeed", exp_curve)),
+    ("radio_loss", ("radio_loss", exp_radio)),
+    ("iso_telemd_kill", ("spad, telemd killed at t = 20 s", exp_iso_telemd)),
+    ("iso_hog49", ("spad, cpuhog -p 49 -C 2,3 for 20 s", exp_iso_hog49)),
+    ("iso_hog51", ("base, cpuhog -p 51 -C 2 for 5 s", exp_iso_hog51)),
+    ("fault_kill_atp_a", ("base, kill atp-a at t = 45 s", fault_run("CHANNEL_LOST", BOUND["kill_channel"], "a killed channel"))),
+    ("fault_kill_atp_b", ("base, kill atp-b at t = 45 s", fault_run("CHANNEL_LOST", BOUND["kill_channel"], "a killed channel"))),
+    ("fault_stall_atp_a", ("base, stall atp-a for 2 s at t = 45 s", fault_run("TIMEOUT", BOUND["stall"], "a stalled channel"))),
+    ("fault_corrupt_a", ("base, corrupt channel A at t = 45 s", fault_run("MISMATCH", BOUND["corrupt"], "a corrupted channel"))),
+    ("fault_kill_inputd", ("base, kill inputd at t = 45 s", fault_run("INPUT_LOST", BOUND["kill_inputd"], "a killed inputd"))),
+    ("fault_kill_braked", ("base, kill braked at t = 45 s", fault_run("PLANT_FAILSAFE", BOUND["kill_braked"], "a killed braked (the plant's fail-safe valve)"))),
+    ("perm", ("device permissions", exp_perm)),
+])
+
+
+def verdict(checks):
+    return "PASS" if all(ok for _, ok in checks) else "FAIL"
+
+
+# ---------------------------------------------------------------------------------------------------------- campaign
+
+CAMPAIGN_TYPES = [("kill atp-a", "kill_channel", "CHANNEL_LOST"), ("kill atp-b", "kill_channel", "CHANNEL_LOST"),
+                  ("stall atp-a", "stall", "TIMEOUT"), ("stall atp-b", "stall", "TIMEOUT"),
+                  ("corrupt a", "corrupt", "MISMATCH"), ("corrupt b", "corrupt", "MISMATCH"),
+                  ("kill inputd", "kill_inputd", "INPUT_LOST"), ("kill braked", "kill_braked", "PLANT_FAILSAFE")]
+
+
+def campaign(base):
+    c = Run(base, "campaign")
+    if not c.present:
+        return None
+    inj = defaultdict(list)
+    for r in c.faults:
+        if r.get("detected", "") == "" and r.get("fault") in ("cpuhog",):
+            continue
+        key = "%s %s" % (r["fault"], r["arg"].split()[0] if r["arg"] else "")
+        inj[key.strip()].append(r)
+    rec = defaultdict(list)
+    for r in rows(os.path.join(c.dir, "campaign.csv")):
+        rec[r["fault"]].append(r)
+    table, ok_all = [], True
+    for key, bound_key, reason in CAMPAIGN_TYPES:
+        rs = inj.get(key, [])
+        det = [r for r in rs if r.get("detected") == "1"]
+        frames = [num(r["frames"]) for r in det if num(r.get("frames")) is not None]
+        reasons = sorted({r["reason"] for r in rs if r.get("reason")})
+        rc = rec.get(key, [])
+        recovered = sum(1 for r in rc if r.get("recovered") == "1")
+        mx = max(frames) if frames else None
+        bound = BOUND[bound_key]
+        ok = bool(rs) and len(det) == len(rs) and mx is not None and mx <= bound and reasons == [reason] and (not rc or recovered == len(rc))
+        ok_all = ok_all and ok
+        table.append((key, len(rs), len(det), mx, bound, ", ".join(reasons) or "-", "%d / %d" % (recovered, len(rc)) if rc else "-", "PASS" if ok else "FAIL"))
+    return c, table, ok_all
+
+
+# ---------------------------------------------------------------------------------------------------------- output
+
+def esc(s):
+    return str(s).replace("|", "\\|")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("runs_dir", nargs="?", default="build/runs")
+    ap.add_argument("-o", "--output", default="docs/RESULTS.md")
+    a = ap.parse_args()
+
+    results = OrderedDict()
+    for name, (desc, fn) in RUNS.items():
+        r = Run(a.runs_dir, name)
+        if not r.present:
+            results[name] = (desc, None, None, None, "NOT RUN")
+            continue
+        exp, checks, obs = fn(r)
+        results[name] = (desc, exp, checks, obs, verdict(checks))
+    camp = campaign(a.runs_dir)
+
+    def res(name):
+        return results[name][4]
+
+    def all_pass(*names):
+        v = [res(n) for n in names]
+        return "PASS" if all(x == "PASS" for x in v) else ("NOT RUN" if all(x == "NOT RUN" for x in v) else ("FAIL" if "FAIL" in v else "NOT RUN"))
+
+    m3 = all_pass("fault_kill_atp_a", "fault_kill_atp_b", "fault_stall_atp_a", "fault_corrupt_a", "fault_kill_inputd", "fault_kill_braked")
+    if camp is None:
+        m3_text = "%s (single-fault runs); campaign NOT RUN" % m3
+        m3_res = "NOT RUN" if m3 == "PASS" else m3
+    else:
+        m3_res = "PASS" if (m3 == "PASS" and camp[2]) else "FAIL"
+        m3_text = "single-fault runs %s; campaign %s" % (m3, "PASS" if camp[2] else "FAIL")
+    perm = res("perm")
+    slog_ok = any(os.path.getsize(os.path.join(a.runs_dir, n, "slog2.txt")) > 0 for n in RUNS
+                  if os.path.exists(os.path.join(a.runs_dir, n, "slog2.txt")))
+    m7 = ("PARTIAL: RESULTS.md written; permission demo %s; slog2 logs %s; SLM restart NOT DONE (`slm` is not in this VM image, M6)"
+          % (perm, "collected" if slog_ok else "MISSING"))
+
+    out = []
+    w = out.append
+    w("# Results\n")
+    w("> *Rakshak is an independent student project. It is not affiliated with or endorsed by Indian Railways, RDSO or any Kavach supplier, is not safety-certified, and must not be used with real trains.*\n")
+    w("Generated by `tools/summarize_runs.py` from the logs fetched by `scripts/run_scenarios.sh` and `scripts/fault_campaign.sh`. "
+      "All train, track and brake parameters are illustrative. The runs are on a QNX 8.0 VM and the simulation runs at real time; "
+      "this file reports only our own software's behaviour in frames (50 ms cycles), counts, metres and simulated seconds. "
+      "It makes no claim about QNX timing and VM timings are not representative.\n")
+    w("**Definitions.** *Frames to latch* = the growth of the frame counter between the injection and the frame braked was on when it latched "
+      "(or the plant's fail-safe EB was seen), or braked's 10 ms tick counter divided by 5 when the frame counter stands still (inputd killed). "
+      "*Bounds* are the brief's (4.1, M3) with no allowance: kill a channel 0, stall 1, corrupt 1, kill inputd 3, kill braked (plant EB) 1. "
+      "*Margin* = EOA minus the stopped front position, in metres.\n")
+
+    w("## MVP rows (brief 4.1)\n")
+    w("| ID | What | Result | Evidence |")
+    w("|---|---|---|---|")
+    w("| M1 | SPAD prevention (`spad`) | %s | run `spad` below |" % res("spad"))
+    w("| M2 | Backup EB (`spad_sbfail`) | %s | run `spad_sbfail` below |" % res("spad_sbfail"))
+    w("| M3 | 2oo2 fail-safe | %s | %s |" % (m3_res, m3_text))
+    w("| M4 | Non-vital isolation | %s | runs `iso_telemd_kill`, `iso_hog49`, `iso_hog51` |" % all_pass("iso_telemd_kill", "iso_hog49", "iso_hog51"))
+    w("| M5 | Radio timeout (`radio_loss`) | %s | run `radio_loss` |" % res("radio_loss"))
+    w("| M6 | DMI and observer view | NOT AUTOMATED | checked by hand in M4 (README, \"M4 results\"); there is no script that can judge a browser page |")
+    w("| M7 | Evidence | PARTIAL | %s |" % esc(m7[len("PARTIAL: "):]))
+    w("")
+
+    w("## Runs\n")
+    w("| Run | Setup | Expected | Observed | Result |")
+    w("|---|---|---|---|---|")
+    for name, (desc, exp, checks, obs, v) in results.items():
+        if v == "NOT RUN":
+            w("| `%s` | %s | | | NOT RUN |" % (name, esc(desc)))
+            continue
+        fails = [c for c, ok in checks if not ok]
+        w("| `%s` | %s | %s | %s%s | **%s** |" % (name, esc(desc), esc(exp), esc(obs), (" **Failed checks:** " + esc("; ".join(fails))) if fails else "", v))
+    w("")
+
+    w("## Fault campaign\n")
+    if camp is None:
+        w("NOT RUN (`scripts/fault_campaign.sh`).\n")
+    else:
+        c, table, ok_all = camp
+        n = c.meta.get("n", "?")
+        w("Scenario `campaign` (the HOLD pilot keeps the train standing, S1 red), %s injections of each of 8 fault types with `faultctl -w`; "
+          "the script restarts what it killed and waits for the pilot's auto-ACK to release braked before the next injection.\n" % n)
+        w("| Fault | Injected | Detected | Max frames to latch | Bound | Reaction | Released again | Result |")
+        w("|---|---|---|---|---|---|---|---|")
+        for key, inj_n, det, mx, bound, reasons, rec, v in table:
+            w("| %s | %d | %d | %s | %d | %s | %s | **%s** |" % (key, inj_n, det, "-" if mx is None else "%d" % mx, bound, reasons, rec, v))
+        w("")
+        w("Overall: **%s**.\n" % ("PASS" if ok_all else "FAIL"))
+
+    w("## Notes\n")
+    w("- `normal` and the fault runs need the OBEY pilot of M5 (it plans on the indication curve; see `docs/ARCHITECTURE.md`).")
+    w("- Single-fault runs inject at simulated t = 45 s on `base` (S2 red), when the train is at about 53 km/h, then restart what was killed; "
+      "the run goes on until the train has stopped at S2 (or the timeout).")
+    w("- The raw logs of each run are in `docs/runs/<run>/` (summary, braked events, fault log); everything else is in `build/runs/<run>/` after a fetch.")
+    text = "\n".join(out) + "\n"
+    os.makedirs(os.path.dirname(os.path.abspath(a.output)), exist_ok=True)
+    with open(a.output, "w") as f:
+        f.write(text)
+    nfail = sum(1 for r in results.values() if r[4] == "FAIL")
+    print("wrote %s: %d run(s) FAIL, %d NOT RUN" % (a.output, nfail, sum(1 for r in results.values() if r[4] == "NOT RUN")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

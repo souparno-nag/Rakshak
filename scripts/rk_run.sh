@@ -44,6 +44,7 @@ perm)               SCEN=spad; DESC="device permissions as uid 1002" ;;
 esac
 
 echo "=== run $RUN: scenario $SCEN, $DESC"
+START_HMS=$(date +%H:%M:%S)      # slog2 keeps the buffers of earlier runs; its time stamps are the target's clock
 $R/bin/start_dev.sh "$SCEN" >/dev/null || exit 1
 sleep 2
 
@@ -79,7 +80,7 @@ rm -rf "$D"; mkdir -p "$D"
 for f in $L/*.csv $L/*.out; do
     case "$f" in */summary.csv) ;; *) [ -f "$f" ] && cp "$f" "$D/" ;; esac
 done
-slog2info 2>/dev/null | grep -E "braked|atp_|inputd|simd|trackd|telemd|faultctl|cpuhog" | sed 's/^[A-Za-z]* [0-9]* //' >"$D/slog2.txt"
+slog2info 2>/dev/null | grep -E "braked|atp_|inputd|simd|trackd|telemd|faultctl|cpuhog" | sed 's/^[A-Za-z]* [0-9]* //' | awk -v s="$START_HMS" '$1 >= s' >"$D/slog2.txt"
 $FC status >"$D/braked_status.txt" 2>&1
 { echo "run=$RUN"; echo "scenario=$SCEN"; echo "description=$DESC"; } >"$D/run.meta"
 [ -f "$D/summary.csv" ] && tail -1 "$D/summary.csv"
