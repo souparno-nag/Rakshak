@@ -1,4 +1,5 @@
 #include "rk_scenarios.h"
+#include <stdio.h>
 #include <string.h>
 
 #define NA (-1.0)
@@ -42,4 +43,20 @@ const rk_scenario_t *rk_scenario_find(const char *name)
 int rk_scenario_index(const rk_scenario_t *s)
 {
     return (int)(s - scenarios);
+}
+
+const rk_scenario_t *rk_scenario_load(const char *path)
+{
+    char line[64];
+    FILE *f = fopen(path, "r");
+    if (f == NULL) {
+        return NULL;
+    }
+    const char *got = fgets(line, sizeof line, f);
+    fclose(f);
+    if (got == NULL) {
+        return NULL;
+    }
+    line[strcspn(line, " \t\r\n")] = '\0';
+    return rk_scenario_find(line);
 }

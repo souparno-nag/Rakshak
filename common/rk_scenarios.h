@@ -25,3 +25,6 @@ const rk_scenario_t *rk_scenario_find(const char *name);   /* NULL if unknown */
 int                  rk_scenario_count(void);
 const rk_scenario_t *rk_scenario_get(int i);
 int                  rk_scenario_index(const rk_scenario_t *s);
+
+/* Scenario name from the first line of a file (the SLM config stays fixed and the file selects the scenario). NULL on error. */
+const rk_scenario_t *rk_scenario_load(const char *path);

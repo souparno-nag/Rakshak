@@ -22,7 +22,7 @@ static void on_signal(int sig) { (void)sig; g_stop = 1; }
 
 static void usage(void)
 {
-    printf("usage: simd [-s scenario] [-T seconds] [-S seed] [-v] [--no-brake-interface] [-h]\n"
+    printf("usage: simd [-s scenario | -S file] [-T seconds] [--seed n] [-v] [--no-brake-interface] [-h]\n"
            "  -s name   scenario (default normal): ");
     for (int i = 0; i < rk_scenario_count(); i++) {
         printf("%s%s", i ? ", " : "", rk_scenario_get(i)->name);
@@ -66,6 +66,7 @@ static void try_open(rk_shm_t *s, int *have, const char *name, size_t size)
 int main(int argc, char **argv)
 {
     const char *scen_name = "normal";
+    const char *scen_file = NULL;
     double timeout_override = -1.0;
     long seed_override = -1;
     int verbose = 0, no_brake = 0;
@@ -78,6 +79,8 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "-T") == 0 && i + 1 < argc) {
             timeout_override = atof(argv[++i]);
         } else if (strcmp(argv[i], "-S") == 0 && i + 1 < argc) {
+            scen_file = argv[++i];
+        } else if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             seed_override = atol(argv[++i]);
         } else if (strcmp(argv[i], "-v") == 0) {
             verbose = 1;
@@ -89,9 +92,9 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    const rk_scenario_t *sc = rk_scenario_find(scen_name);
+    const rk_scenario_t *sc = scen_file != NULL ? rk_scenario_load(scen_file) : rk_scenario_find(scen_name);
     if (sc == NULL) {
-        fprintf(stderr, "simd: unknown scenario '%s'\n", scen_name);
+        fprintf(stderr, "simd: unknown scenario '%s'\n", scen_file != NULL ? scen_file : scen_name);
         usage();
         return 2;
     }

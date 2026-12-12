@@ -1,7 +1,8 @@
 /* inputd: snapshots the inputs into frame k every 50 ms (brief sections 7.4, 8.1). Class: vital.
  * Reads /rakshak_world (required), /rakshak_radio, /rakshak_advice, /rakshak_brake_out (optional, retried each second).
  * Writes /rakshak_frames: ring of 64 frames, each with a CRC-32, then publishes latest_k with a release store.
- * M2: the channels do not exist yet, so instead of sending frame pulses it logs one line per second.
+ * After publishing frame k it sends RK_PULSE_FRAME to each channel (ConnectAttach to the pid/chid in the channel's status
+ * object; re-attached when the pid changes after a restart). MsgSendPulse never blocks, so inputd never waits for a channel.
  * Blocking calls: MsgReceive on its own channel only (startup waits for /rakshak_world happen before the loop). */
 #include <errno.h>
 #include <signal.h>
@@ -24,8 +25,8 @@ static void usage(void)
            "  -T secs  exit after this many seconds (default: run until SIGTERM)\n"
            "  -v       also log to stderr\n"
            "Builds frame k every 50 ms from /rakshak_world, /rakshak_radio, /rakshak_advice and /rakshak_brake_out.\n"
-           "A restarted inputd continues from latest_k + 1. Until the channels exist it logs once per second instead\n"
-           "of sending frame pulses.\n");
+           "A restarted inputd continues from latest_k + 1. Frame pulses go to the channels that have published\n"
+           "a status object; a missing channel is skipped and logged once per second.\n");
 }
 
 typedef struct {
@@ -37,6 +38,54 @@ static void try_open(rk_shm_t *s, int *have, const char *name, size_t size)
 {
     if (!*have && rk_shm_open_ro(s, name, size, 0) == 0) {
         *have = 1;
+    }
+}
+
+/* A channel as we know it: where its status object says it lives, and our connection to it. */
+typedef struct {
+    int32_t pid, chid;     /* the pair we are attached to (or failed on) */
+    int     coid;          /* -1: not attached */
+    long    sent, failed;
+} chan_t;
+
+static void channel_update(chan_t *c, const char *label, const rk_shm_t *shm, int have)
+{
+    if (!have) {
+        return;
+    }
+    rk_status_t st;
+    const rk_status_shm_t *ss = shm->p;
+    if (rk_sl_read(&ss->sl, &ss->d, &st, sizeof st) != 0 || st.pid <= 0 || st.chid <= 0) {
+        return;
+    }
+    if (st.pid != c->pid || st.chid != c->chid) {   /* first sight, or the channel restarted */
+        if (c->coid >= 0) {
+            ConnectDetach(c->coid);
+            c->coid = -1;
+        }
+        c->pid = st.pid;
+        c->chid = st.chid;
+        c->coid = ConnectAttach(0, st.pid, st.chid, _NTO_SIDE_CHANNEL, 0);
+        if (c->coid == -1) {
+            rk_log(RK_LOG_WARN, "channel %s: ConnectAttach to pid %d chid %d failed: %s", label, st.pid, st.chid, strerror(errno));
+        } else {
+            rk_log(RK_LOG_INFO, "channel %s: attached to pid %d chid %d", label, st.pid, st.chid);
+        }
+    }
+}
+
+static void channel_pulse(chan_t *c, const char *label, uint64_t k)
+{
+    if (c->coid < 0) {
+        return;
+    }
+    if (MsgSendPulse(c->coid, -1, RK_PULSE_FRAME, (int)(uint32_t)k) == -1) {   /* the channel died: stop until its pid changes */
+        rk_log(RK_LOG_WARN, "channel %s: pulse k=%llu failed: %s", label, (unsigned long long)k, strerror(errno));
+        c->failed++;
+        ConnectDetach(c->coid);
+        c->coid = -1;
+    } else {
+        c->sent++;
     }
 }
 
@@ -112,6 +161,7 @@ int main(int argc, char **argv)
 
     opt_t opt;
     memset(&opt, 0, sizeof opt);
+    chan_t ch[2] = { { 0, 0, -1, 0, 0 }, { 0, 0, -1, 0, 0 } };
     rk_world_t w;
     memset(&w, 0, sizeof w);
     int have_world = 0;
@@ -144,7 +194,7 @@ int main(int argc, char **argv)
             continue;
         }
         int64_t now = rk_mono_ns();
-        if (frame_count % 20 == 0) {   /* optional inputs: retry once a second */
+        if (frame_count % 20 == 0 || !opt.have_a || !opt.have_b) {   /* optional inputs: retry once a second (status objects every cycle until they exist) */
             try_open(&opt.radio, &opt.have_radio, RK_SHM_RADIO, sizeof(rk_radio_shm_t));
             try_open(&opt.advice, &opt.have_advice, RK_SHM_ADVICE, sizeof(rk_advice_shm_t));
             try_open(&opt.brake, &opt.have_brake, RK_SHM_BRAKE_OUT, sizeof(rk_brake_out_shm_t));
@@ -230,6 +280,10 @@ int main(int argc, char **argv)
         f.crc32 = rk_frame_crc(&f);
         memcpy(&frames->slot[k % RK_RING], &f, sizeof f);
         atomic_store_explicit(&frames->latest_k, k, memory_order_release);
+        channel_update(&ch[0], "A", &opt.st_a, opt.have_a);   /* re-attach first if a channel restarted */
+        channel_update(&ch[1], "B", &opt.st_b, opt.have_b);
+        channel_pulse(&ch[0], "A", k);
+        channel_pulse(&ch[1], "B", k);
         frame_count++;
         win_frames++;
 
@@ -252,15 +306,13 @@ int main(int argc, char **argv)
             last_tag_seq = f.tag_seq;
         }
 
-        /* ---- once per second (frame time): log. M2: no pulses to channels, they do not exist yet. ---- */
+        /* ---- once per second (frame time): log ---- */
         if (frame_count % 20 == 0) {
             double dt_s = (double)(now - win_start) / 1e9;
             double rate = dt_s > 0 ? (double)win_frames / dt_s : 0.0;
-            try_open(&opt.st_a, &opt.have_a, RK_SHM_STATUS_A, sizeof(rk_status_shm_t));
-            rk_log(RK_LOG_INFO, "k=%llu rate=%.2f Hz crc_ok=%ld crc_bad=%ld v_a=%.2f v_b=%.2f km/h odo_a=%.1f m tag_seq=%u tag=%d brake=%s channels A=%s B=%s (no pulses sent)",
+            rk_log(RK_LOG_INFO, "k=%llu rate=%.2f Hz crc_ok=%ld crc_bad=%ld v_a=%.2f v_b=%.2f km/h odo_a=%.1f m tag_seq=%u tag=%d brake=%s pulses A=%ld B=%ld",
                    (unsigned long long)k, rate, crc_ok, crc_bad, f.v_a_mps / RK_KMH, f.v_b_mps / RK_KMH, f.odo_a_m, (unsigned)f.tag_seq,
-                   f.tag_id, brake_state == RK_BRK_RUN ? "RUN" : "EB_LATCHED", opt.have_a ? "present" : "absent",
-                   opt.have_b ? "present" : "absent");
+                   f.tag_id, brake_state == RK_BRK_RUN ? "RUN" : "EB_LATCHED", ch[0].sent, ch[1].sent);
             if (csv != NULL) {
                 fprintf(csv, "%.2f,%llu,%.3f,%ld,%ld,%.3f,%.3f,%.2f,%.2f,%u,%d,%ld,%u\n", (double)(now - t0) / 1e9, (unsigned long long)k, rate,
                         crc_ok, crc_bad, f.v_a_mps / RK_KMH, f.v_b_mps / RK_KMH, f.odo_a_m, f.odo_b_m, (unsigned)f.tag_seq, f.tag_id,
