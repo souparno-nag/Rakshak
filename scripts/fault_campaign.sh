@@ -13,6 +13,6 @@ DIR=${RAKSHAK_DIR:-/data/rakshak}
 N=${1:-10}
 [ "${NO_DEPLOY-}" = 1 ] || "$ROOT/scripts/deploy.sh" >/dev/null
 mkdir -p "$ROOT/build/runs"
-ssh -o BatchMode=yes "root@$TARGET" "SUPERVISOR=${SUPERVISOR:-slm} sh $DIR/bin/rk_campaign.sh $N" | tee "$ROOT/build/runs/campaign.console"
-"$ROOT/scripts/fetch_logs.sh" campaign
+ssh -o BatchMode=yes "root@$TARGET" "SUPERVISOR=${SUPERVISOR:-slm} sh $DIR/bin/rk_campaign.sh $N" | tee "$ROOT/build/runs/campaign_${SUPERVISOR:-slm}.console"
+case "${SUPERVISOR:-slm}" in slm) "$ROOT/scripts/fetch_logs.sh" campaign;; *) "$ROOT/scripts/fetch_logs.sh" campaign_script;; esac
 [ "${NO_SUMMARY-}" = 1 ] || python3 "$ROOT/tools/summarize_runs.py" "$ROOT/build/runs" -o "$ROOT/docs/RESULTS.md"

@@ -254,7 +254,22 @@ command is applied; (3) the target's `sh` cannot use `|` in a `${var%%pattern}`,
 
 ### Target tools (checked on the VM)
 
-`on`, `slay`, `waitfor` and `slog2info` are present. **`slm` is not present** in this VM image, so the dev launch path (`scripts/start_dev.sh`, brief §13.4) is the one to use for now; the SLM config (§13.5) will need an image that includes it.
+`on`, `slay`, `waitfor`, `pidin` and `slog2info` are present. **`slm` and `slmctl` are not in the VM image**; they are in the SDP (`$QNX_TARGET/x86_64/usr/sbin/slm`, `$QNX_TARGET/x86_64/bin/slmctl`) and `scripts/deploy.sh` copies them to `$RAKSHAK_DIR/bin`. Their libraries are
+`libexpat.so.2` (in `/system/lib`), `libsecpol.so.1` and `libqh.so.1` (in `/proc/boot`), all on the VM's default library path, so nothing else is needed (checked with `ntox86_64-objdump -p $QNX_TARGET/x86_64/usr/sbin/slm | grep NEEDED`
+and with `ldd` on the target). `slm` has no `-h`; with a wrong option it prints its usage.
+
+### Launching under SLM (M6)
+
+`scripts/start_slm.sh [scenario]` (as root on the target) starts `slm` with `config/rakshak-slm.xml`; `scripts/stop.sh` stops it, and the processes. The configuration starts the same seven processes as `start_dev.sh`, with the same users, priorities, CPUs, the CONNECTION
+ability for `inputd`, and the same order, and `slm` starts any of `braked`, `atp-a`, `atp-b`, `inputd`, `trackd`, `telemd` again when it dies (`simd` is not restarted: it ends with the scenario). The mapping from the `on` options to the SLM elements and the decisions
+(stateless dependencies, the recovery rate) are in `docs/ARCHITECTURE.md` (M6). `scripts/start_dev.sh` stays as a working fallback launch path.
+
+```sh
+ssh root@<ip> /data/rakshak/bin/start_slm.sh campaign
+ssh root@<ip> /data/rakshak/bin/slmctl "listall -v"       # components, state and pid
+ssh root@<ip> slog2info | grep ' slm: '                    # what slm saw and did
+ssh root@<ip> /data/rakshak/bin/rk_launch_compare.sh       # SLM against start_dev.sh: same priority, policy, uid, gid, runmask and abilities
+```
 
 ## License
 

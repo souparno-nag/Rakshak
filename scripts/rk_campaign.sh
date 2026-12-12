@@ -66,7 +66,8 @@ for spec in "kill atp-a:atp-a" "kill atp-b:atp-b" "stall atp-a 2:" "stall atp-b 
     done
 done
 
-D=$L/campaign
+if [ "$SUP" = slm ]; then NAME=campaign; else NAME=campaign_script; fi   # two campaigns can be kept side by side
+D=$L/$NAME
 rm -rf "$D"; mkdir -p "$D"
 for f in $L/*.csv $L/*.out; do [ -f "$f" ] && cp "$f" "$D/"; done
 $FC status >"$D/braked_status.txt" 2>&1
@@ -75,6 +76,6 @@ if [ "$SUP" = slm ]; then
     # what slm itself logged: the deaths it saw, and the processes it started again
     slog2info 2>/dev/null | grep ' slm: ' | grep -E "terminated|Spawned process|repair" | sed 's/^[A-Za-z]* [0-9]* //' | awk -v s="$START_HMS" '$1 >= s' >"$D/slm_slog2.txt"
 fi
-{ echo "run=campaign"; echo "scenario=campaign"; echo "description=8 fault types x $N, supervised by $SUP"; echo "n=$N"; echo "supervisor=$SUP"; } >"$D/run.meta"
+{ echo "run=$NAME"; echo "scenario=campaign"; echo "description=8 fault types x $N, supervised by $SUP"; echo "n=$N"; echo "supervisor=$SUP"; } >"$D/run.meta"
 $R/bin/stop.sh >/dev/null
 echo "=== campaign done"
