@@ -39,6 +39,8 @@ for spec in "kill atp-a:atp-a" "kill atp-b:atp-b" "stall atp-a 2:" "stall atp-b 
     i=1
     while [ $i -le $N ]; do
         ready=1; wait_run 90 || ready=0
+        tp=""   # kill inputd and kill braked are often restarted before they can be latched: record what braked and the frames did (trace.csv)
+        case "$name" in "kill inputd"|"kill braked") $FC trace $L/trace.csv "$name:$i" & tp=$! ;; esac
         sleep 1
         old=""; [ -n "$again" ] && old=$(pid_of $again)
         $FC -w $cmd >$L/fault.out 2>&1; rc=$?
@@ -60,6 +62,7 @@ for spec in "kill atp-a:atp-a" "kill atp-b:atp-b" "stall atp-a 2:" "stall atp-b 
             [ "$new" != - ] && [ "$SUP" = slm ] && by=slm
         fi
         rec=1; wait_run 90 || rec=0
+        if [ -n "$tp" ]; then sleep 1; kill $tp; wait $tp 2>/dev/null; fi
         echo "$name,$i,$ok,$ready,$rec,$SUP,$by,$new" >>$L/campaign.csv
         echo "$name $i/$N: $(tail -1 $L/faults.csv)  restarted_by=$by recovered=$rec"
         i=$((i+1))

@@ -15,7 +15,7 @@ Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and 
 **Host** (where Rakshak is built; checked on Ubuntu 22.04):
 
 - Linux x86_64 (QNX SDP 8.0 supports Linux and Windows x86_64 hosts only; not macOS or ARM).
-- **QNX Software Development Platform 8.0.6**, installed here under `~/qnx800`; `source ~/qnx800/qnxsdp-env.sh` puts `qcc` on the path. The cross-compiler is **`qcc -Vgcc_ntox86_64`, gcc 12.2.0**.
+- **QNX Software Development Platform (SDP) 8.0 (8.0.6 update)**, installed here under `~/qnx800`; `source ~/qnx800/qnxsdp-env.sh` puts `qcc` on the path. The cross-compiler is **`qcc -Vgcc_ntox86_64`, gcc 12.2.0**.
 - Host `gcc` (11.4.0 here), `make`, `python3` (3.10 or later), `ssh` and `scp`. The host tests and `tools/curves_ref.py` need nothing else.
 - Node 20 or later and npm (22.16 here) and a browser, for the bridge and the DMI.
 
@@ -87,6 +87,13 @@ Simplifications of the braking maths versus ETCS:
 7. SB for an EOA target is held to standstill (simpler and conservative).
 
 All results in this repository are about our own software, in frames, counts and metres. They make no claim about QNX performance, and VM timings are not representative.
+
+## What's next
+
+Not built yet (brief §4.2 and §15):
+
+- Recording a live run (`inputd -r`, the channels' votes) and replaying it through libatp on the host (`host/replay`) to check every digest offline. The digest identity between host and VM is checked today on a synthetic closed loop in `test_atp`.
+- N1 rear-end protection with failed signals, N2 the adhesion advisor, N3 head-on, N4 degraded odometry as scenarios, N5 secpol (a type per process), N6 SOS, N7 the codelab.
 
 ## Documents
 

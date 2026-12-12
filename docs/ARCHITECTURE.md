@@ -233,3 +233,10 @@ lines of `slog2info` that `slm` wrote about deaths and starts are saved with the
 of atp-a and atp-b came back by itself (new pid, alive) and was released again, and slm's slog2 lines show at least that many deaths. A campaign run with `SUPERVISOR=script` gives NOT DONE.
 The single-fault and isolation runs still use `start_dev.sh`.
 
+**Masked kills and `faultctl trace`.** SLM starts a killed `inputd` or `braked` again within about 2 ms (slm's slog2 time stamps), before `braked` can latch INPUT_LOST (150 ms) or the plant
+its fail-safe (50 ms). The project owner's rule for these two rows (spec correction) is judged per injection from `trace.csv`, written by `faultctl trace <file> <label>` (started by `rk_campaign.sh` around
+each `kill inputd` and `kill braked`): about one line per frame with the frame ring's `latest_k`, the frame's CRC check and pilot ACK counter, and braked's state, applied command, reason, heartbeat,
+`last_eval_k` and latch counters. `hb_reset` marks a line where braked's heartbeat went down, i.e. a new braked instance. A new braked's first publish is always EB_LATCHED, EB applied, reason INIT
+(`qnx/braked/main.c:main`, P1), so the trace can show it. In RUN, `evaluate()` either applies two agreeing votes or latches (a missing vote is TIMEOUT), so "state RUN, latch counters unchanged,
+`last_eval_k` advancing" proves that no frame was evaluated without both votes. The checks are in `tools/summarize_runs.py` (`prove_inputd`, `prove_braked`).
+

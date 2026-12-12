@@ -281,6 +281,91 @@ CAMPAIGN_TYPES = [("kill atp-a", "kill_channel", "CHANNEL_LOST"), ("kill atp-b",
                   ("kill inputd", "kill_inputd", "INPUT_LOST"), ("kill braked", "kill_braked", "PLANT_FAILSAFE")]
 
 
+
+# ------------------------------------------------------------------------------------------ masked kills (owner's rules)
+# A kill of inputd or braked that SLM undoes within about 2 ms never reaches the thresholds of braked (150 ms without a new frame; 50 ms of stale heartbeat),
+# so nothing is latched. The project owner's rule (spec correction, 12 Dec 2026) is then judged per injection from trace.csv (`faultctl trace`: braked's output
+# and the frame ring, one line per frame):
+#   kill inputd: PASS if braked latched INPUT_LOST within the bound, OR the frame sequence has no gap in k after the restart AND braked never evaluated a frame
+#                without both votes (braked stayed in RUN, no latch counter moved: in RUN every evaluated frame either has two agreeing votes or latches).
+#   kill braked: PASS if every new braked instance starts in EB_LATCHED (INIT) with EB applied, stays latched with EB applied, and goes to RUN only after a pilot
+#                ACK (the cab ACK counter in the frames has gone up since before the kill). An instance that comes up in RUN is a BUG.
+ST_RUN, CMD_EB = 1, 2
+REASON_NAMES = {0: "-", 1: "INIT", 2: "MISMATCH", 3: "TIMEOUT", 4: "CHANNEL_LOST", 5: "INPUT_LOST", 6: "BAD_VOTE"}
+
+
+def _i(r, k):
+    v = num(r.get(k))
+    return None if v is None else int(v)
+
+
+def prove_inputd(tr, t_inj):
+    """tr: the trace rows of one injection. Returns (ok, evidence dict)."""
+    ev = {"frames": 0, "max_dk": 0, "crc_bad": 0, "non_run": 0, "cnt": "", "max_interval_ms": None, "resets": 0}
+    if not tr:
+        return False, dict(ev, why="no trace")
+    ev["non_run"] = sum(1 for r in tr if _i(r, "state") != ST_RUN)
+    ev["resets"] = sum(1 for r in tr if _i(r, "hb_reset") == 1)
+    cnts = [_i(r, "cnt_total") for r in tr]
+    ev["cnt"] = "%d to %d" % (cnts[0], cnts[-1]) if cnts[0] != cnts[-1] else "%d, unchanged" % cnts[0]
+    ev["crc_bad"] = sum(1 for r in tr if _i(r, "frame_crc_ok") != 1)
+    seq = []   # (t, latest_k) at every change of latest_k
+    for r in tr:
+        k, t = _i(r, "latest_k"), num(r["mono_s"])
+        if k and (not seq or k != seq[-1][1]):
+            seq.append((t, k))
+    steps = [b[1] - a[1] for a, b in zip(seq, seq[1:])]
+    ev["frames"] = len(seq)
+    ev["max_dk"] = max(steps) if steps else 0
+    ev["min_dk"] = min(steps) if steps else 0
+    after = [x for x in seq if x[0] > t_inj]
+    ev["after"] = len(after)
+    near = [(b[0] - a[0]) * 1000.0 for a, b in zip(seq, seq[1:]) if b[0] >= t_inj - 0.2 and a[0] <= t_inj + 1.0]
+    ev["max_interval_ms"] = max(near) if near else None
+    le = [_i(r, "last_eval_k") for r in tr]
+    ev["eval_advanced"] = le[-1] > le[0]
+    ok = (ev["frames"] >= 5 and ev["after"] >= 3 and ev["max_dk"] == 1 and ev["min_dk"] == 1 and ev["crc_bad"] == 0 and ev["non_run"] == 0
+          and cnts[0] == cnts[-1] and ev["resets"] == 0 and ev["eval_advanced"])
+    return ok, ev
+
+
+def prove_braked(tr, t_inj):
+    """Returns (ok, evidence dict). One new braked instance per hb_reset line."""
+    ev = {"instances": 0, "first": "", "bad_before_release": 0, "released": False, "ack": "", "frames": None, "bug_run": False}
+    if not tr:
+        return False, dict(ev, why="no trace")
+    idx = [i for i, r in enumerate(tr) if _i(r, "hb_reset") == 1 and num(r["mono_s"]) >= t_inj - 0.05]
+    ev["instances"] = len(idx)
+    if not idx:
+        return False, ev
+    oks = []
+    for n, i0 in enumerate(idx):
+        end = idx[n + 1] if n + 1 < len(idx) else len(tr)
+        r0 = tr[i0]
+        base_ack = _i(tr[i0 - 1], "ack_seq") if i0 > 0 else 0
+        first = "%s/%s/%s" % ("RUN" if _i(r0, "state") == ST_RUN else "EB_LATCHED", "EB" if _i(r0, "applied") == CMD_EB else "not EB", REASON_NAMES.get(_i(r0, "reason"), "?"))
+        ev["first"] = first
+        if _i(r0, "state") == ST_RUN:
+            ev["bug_run"] = True
+        rel = None
+        bad = 0
+        for r in tr[i0:end]:
+            if _i(r, "state") == ST_RUN:
+                rel = r
+                break
+            if _i(r, "applied") != CMD_EB:
+                bad += 1
+        ev["bad_before_release"] += bad
+        ok = _i(r0, "state") != ST_RUN and _i(r0, "applied") == CMD_EB and _i(r0, "reason") == 1 and bad == 0 and rel is not None
+        if rel is not None:
+            ev["released"] = True
+            ev["ack"] = "%d to %d" % (base_ack, _i(rel, "ack_seq"))
+            ev["frames"] = _i(rel, "latest_k") - _i(r0, "latest_k")
+            ok = ok and _i(rel, "ack_seq") > base_ack
+        oks.append(ok)
+    return all(oks), ev
+
+
 CAMPAIGNS = ("campaign", "campaign_script")   # the run under slm, and the run with start_dev.sh and the script restarting what it killed
 
 
@@ -297,7 +382,11 @@ def campaign(base, name="campaign"):
     rec = defaultdict(list)
     for r in rows(os.path.join(c.dir, "campaign.csv")):
         rec[r["fault"]].append(r)
-    table, ok_all = [], True
+    tr_rows = rows(os.path.join(c.dir, "trace.csv"))
+    traces = defaultdict(list)
+    for r in tr_rows:
+        traces[r["label"]].append(r)
+    table, ok_all, proof = [], True, {}
     for key, bound_key, reason in CAMPAIGN_TYPES:
         rs = inj.get(key, [])
         det = [r for r in rs if r.get("detected") == "1"]
@@ -311,9 +400,29 @@ def campaign(base, name="campaign"):
         mx = max(frames) if frames else None
         bound = BOUND[bound_key]
         ok = bool(rs) and len(det) == len(rs) and mx is not None and mx <= bound and reasons == [reason] and (not rc or recovered == len(rc))
+        note = ""
+        if key in ("kill inputd", "kill braked") and any(k.startswith(key + ":") for k in traces):
+            # the owner's rule, injection by injection: latched within the bound, or the safety property proved from the trace
+            per, n_latched, n_masked = [], 0, 0
+            for i, r in enumerate(rs, 1):
+                tr = traces.get("%s:%d" % (key, i), [])
+                t_inj = num(r.get("mono_s")) or 0.0
+                latched = r.get("detected") == "1" and num(r.get("frames")) is not None and num(r["frames"]) <= bound and r.get("reason") == reason
+                pok, ev = (prove_inputd if key == "kill inputd" else prove_braked)(tr, t_inj)
+                per.append((i, latched, pok, ev))
+                n_latched += 1 if latched else 0
+                n_masked += 1 if (not latched and pok) else 0
+            rec_ok = (not rc or recovered == len(rc))
+            ok = bool(rs) and all(l or p for _, l, p, _ in per) and rec_ok
+            if any(ev.get("bug_run") for *_, ev in per):
+                ok = False
+                note = "BUG: a restarted braked came up in RUN"
+            elif ok and n_masked:
+                note = "masked by SLM restart"
+            proof[key] = (per, n_latched, n_masked)
         ok_all = ok_all and ok
-        table.append((key, len(rs), len(det), mx, bound, ", ".join(reasons) or "-", "%d / %d" % (recovered, len(rc)) if rc else "-", restart, "PASS" if ok else "FAIL"))
-    return c, table, ok_all
+        table.append((key, len(rs), len(det), mx, bound, ", ".join(reasons) or "-", "%d / %d" % (recovered, len(rc)) if rc else "-", restart, "PASS" if ok else "FAIL", note))
+    return c, table, ok_all, proof
 
 
 def slm_gaps(c):
@@ -460,7 +569,7 @@ def main():
     w("## Fault campaign\n")
     if not present:
         w("NOT RUN (`scripts/fault_campaign.sh`).\n")
-    for n, (c, table, ok_all) in present:
+    for n, (c, table, ok_all, proof) in present:
         sup = c.meta.get("supervisor", "")
         nn = c.meta.get("n", "?")
         who = ("the system ran under `slm` (`scripts/start_slm.sh`, `config/rakshak-slm.xml`) and the script restarted nothing: every killed process was started again by SLM"
@@ -468,25 +577,48 @@ def main():
         w("### %s (run `%s`)\n" % ("Under SLM" if sup == "slm" else "Restarted by the script", n))
         w("Scenario `campaign` (the HOLD pilot keeps the train standing, S1 red), %s injections of each of 8 fault types with `faultctl -w`; "
           "%s; the pilot's auto-ACK releases braked before the next injection.\n" % (nn, who))
-        w("| Fault | Injected | Detected | Max frames to latch | Bound | Reaction | Released again | Restarted | Result |")
+        gaps = slm_gaps(c) if sup == "slm" else {}
+        w("| Fault | Injected | Latched | Max frames to latch | Bound | Reaction | Released again | Restarted | Result |")
         w("|---|---|---|---|---|---|---|---|---|")
-        for key, inj_n, det, mx, bound, reasons, rec, restart, v in table:
-            w("| %s | %d | %d | %s | %d | %s | %s | %s | **%s** |" % (key, inj_n, det, "-" if mx is None else "%d" % mx, bound, reasons, rec, restart, v))
+        for key, inj_n, det, mx, bound, reasons, rec, restart, v, note in table:
+            res = "**%s**" % v
+            if note.startswith("masked"):
+                comp = key.split()[1]
+                res += " masked by SLM restart (~%s) — safety property verified" % ("%d ms" % gaps[comp] if comp in gaps else "restart")
+            elif note:
+                res += " " + note
+            w("| %s | %d | %d | %s | %d | %s | %s | %s | %s |" % (key, inj_n, det, "-" if mx is None else "%d" % mx, bound, reasons, rec, restart, res))
         w("")
         w("Overall: **%s**.\n" % ("PASS" if ok_all else "FAIL"))
         if sup == "slm":
             w("**SLM restarts a killed channel: %s.** %s.\n" % (slm_res, slm_text))
-            gaps = slm_gaps(c)
-            bad = [r for r in table if r[8] == "FAIL" and r[2] < r[1] and "slm" in r[7]]
-            if bad and gaps:
-                names = ", ".join(r[0] for r in bad)
-                comp = [r[0].split()[1] for r in bad]
-                w("**Why %s failed under SLM.** The expectations are unchanged: every injection must latch within its bound. Here SLM started the killed process again before the fault "
-                  "could be latched. From the time stamps of slm's own slog2 lines (1 ms resolution), the longest time from the death of a component to the start of its replacement was %s. "
-                  "The detection thresholds are 150 ms without a new frame for `inputd` and 50 ms of stale heartbeat for `braked` (brief 7.5). The campaign table counts only latches "
-                  "(and the plant's fail-safe flag), so an outage this short is shown as not detected; the restarted `braked` comes up with EB latched (brief 7.3, P1; the `braked.csv` of the last restart in this run shows START with EB_LATCHED and EB applied), "
-                  "and the pilot's auto-ACK released it. Whether such a masked kill should count as detected is for the project owner to decide; the table above is the unmodified rule.\n"
-                  % (names, ", ".join("%d ms (`%s`)" % (gaps[x], x) for x in comp if x in gaps) or "not recorded"))
+        if proof:
+            w("**The pass rule for the two kills that SLM masks** (set by the project owner as a correction of the specification; the other six rows are unchanged). "
+              "`kill inputd` passes if braked latched INPUT_LOST within 3 frames, or the frame sequence after the restart has no gap in k and braked never evaluated a frame "
+              "without both votes. `kill braked` passes if every new braked instance starts in EB_LATCHED (INIT) with EB applied, and goes to RUN only after a pilot ACK; an "
+              "instance that comes up in RUN is a bug and is reported as one. Each injection is judged from `trace.csv` (`faultctl trace`: braked's output and the frame ring, one line per "
+              "frame), not from a latch event. In RUN every frame braked evaluates either has two agreeing votes or bumps a latch counter, so \"state RUN, counters unchanged\" means no frame "
+              "was evaluated without both votes. The longest time from a component's death to its replacement's start, from slm's own slog2 time stamps (1 ms resolution; VM times, not representative): %s.\n"
+              % (", ".join("%d ms (`%s`)" % (v, k) for k, v in sorted(gaps.items()) if k in ("inputd", "braked")) or "not recorded"))
+        if "kill inputd" in proof:
+            per, nl, nm = proof["kill inputd"]
+            w("`kill inputd`: %d latched, %d masked and verified, %d failed.\n" % (nl, nm, len(per) - nl - nm))
+            w("| i | Latched INPUT_LOST | Frames traced | Smallest and largest step in k | Bad CRC | Samples with braked not in RUN | Latch counters before to after | New braked | Longest frame interval around the kill (ms) | Verdict |")
+            w("|---|---|---|---|---|---|---|---|---|---|")
+            for i, l, ok, ev in per:
+                w("| %d | %s | %s | %s to %s | %s | %s | %s | %s | %s | %s |" % (i, "yes" if l else "no", ev.get("frames", "-"), ev.get("min_dk", "-"), ev.get("max_dk", "-"), ev.get("crc_bad", "-"),
+                  ev.get("non_run", "-"), ev.get("cnt", "-"), "none" if not ev.get("resets") else "%d" % ev["resets"],
+                  "-" if ev.get("max_interval_ms") is None else "%.0f" % ev["max_interval_ms"], "latched" if l else ("**PASS**, masked" if ok else "**FAIL**")))
+            w("")
+        if "kill braked" in proof:
+            per, nl, nm = proof["kill braked"]
+            w("`kill braked`: %d latched within the bound, %d masked and verified, %d failed.\n" % (nl, nm, len(per) - nl - nm))
+            w("| i | New braked instances | First state of the new instance | Samples with EB not applied before the release | Released | Pilot ACK counter (before the kill to the release) | Frames from the restart to the release | Verdict |")
+            w("|---|---|---|---|---|---|---|---|")
+            for i, l, ok, ev in per:
+                w("| %d | %s | %s | %s | %s | %s | %s | %s |" % (i, ev.get("instances", "-"), ev.get("first", "-") or "-", ev.get("bad_before_release", "-"), "yes" if ev.get("released") else "no",
+                  ev.get("ack", "-") or "-", "-" if ev.get("frames") is None else ev["frames"], "**BUG: came up in RUN**" if ev.get("bug_run") else ("**PASS**" if ok else "**FAIL**")))
+            w("")
 
     w("## Notes\n")
     w("- `normal` and the fault runs need the OBEY pilot of M5 (it plans on the indication curve; see `docs/ARCHITECTURE.md`).")

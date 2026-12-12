@@ -9,12 +9,17 @@
  *   tagskip <first_id> <count> the plant does not read these tags (count 0 clears)
  *   ack                        one ACK press through the plant's cab counter (for scripts)
  *   status [-b]                braked's state, counters and event ring; -b: one machine-readable line
+ *   trace <file> <label>       until SIGTERM: sample /rakshak_brake_out and the frame ring every millisecond and append a line to <file>
+ *                              whenever one of them changes, about one line per frame (the evidence of the SLM-masked kills, see tools/summarize_runs.py):
+ *                              label,mono_s,latest_k,frame_k,frame_crc_ok,ack_seq,frame_brake_state,state,applied,reason,heartbeat,
+ *                              last_eval_k,agree_count,cnt_total,ev_head,hb_reset      (hb_reset: braked's heartbeat went down = a new braked)
  * Option -w (before the command) watches for the reaction of kill, stall and corrupt: braked latching, or the plant's
  * fail-safe EB when braked itself is dead. Every injection appends one line to /tmp/rakshak/logs/faults.csv:
  *   mono_s,k,fault,arg,detected,frames,reason,ticks
  * k = latest frame when injected; frames = 50 ms cycles until detected, the larger of the growth of latest_k and of braked's
  * 10 ms tick counter divided by 5 (latest_k stands still when inputd is the fault); ticks = braked ticks. Counts, not times. */
 #include <errno.h>
+#include <unistd.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,7 +35,8 @@ static const char *const k_cmd[] = { "NONE", "SB", "EB" };
 static void usage(void)
 {
     printf("usage: faultctl [-w] init | kill <name> | stall <name> <s> | corrupt <a|b> | radio on|off | sbfail on|off |\n"
-           "                slip a <pct> <s> | tagskip <first_id> <count> | ack | status [-b] | -h\n"
+           "                slip a <pct> <s> | tagskip <first_id> <count> | ack | status [-b] | trace <file> <label> | -h\n"
+           "  trace <file> <label>   record braked's state and the frame sequence until SIGTERM (evidence for scripts)\n"
            "  names: braked inputd atp-a atp-b simd trackd telemd (pid in /tmp/rakshak/run/<name>.pid)\n"
            "  -w     wait for the reaction of kill, stall and corrupt and record how many frames it took\n"
            "Each injection appends a line to /tmp/rakshak/logs/faults.csv (frame k and monotonic time).\n");
@@ -466,6 +472,75 @@ static int cmd_status(int brief)
     return 0;
 }
 
+/* ---- trace: what braked and the frame ring did, sampled every millisecond (counts and states, no time claims) ---- */
+
+static volatile sig_atomic_t g_trace_stop;
+static void trace_on_signal(int sig) { (void)sig; g_trace_stop = 1; }
+
+static int cmd_trace(const char *file, const char *label)
+{
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = trace_on_signal;
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+    int existed = access(file, F_OK) == 0;
+    FILE *f = fopen(file, "a");
+    if (f == NULL) {
+        fprintf(stderr, "faultctl: cannot open %s: %s\n", file, strerror(errno));
+        return 1;
+    }
+    if (!existed) {
+        fprintf(f, "label,mono_s,latest_k,frame_k,frame_crc_ok,ack_seq,frame_brake_state,state,applied,reason,heartbeat,last_eval_k,agree_count,cnt_total,ev_head,hb_reset\n");
+    }
+    static rk_shm_t fs;
+    int have_frames = 0;
+    uint64_t prev_hb = 0;
+    unsigned long long key[9] = { 0 }, last[9];
+    int first = 1;
+    struct timespec ms = { 0, 1000000 };
+    while (!g_trace_stop) {
+        rk_brake_out_t o;
+        if (brake_read(&o) == 0) {
+            if (!have_frames && rk_shm_open_ro(&fs, RK_SHM_FRAMES, sizeof(rk_frames_shm_t), 0) == 0) {
+                have_frames = 1;
+            }
+            uint64_t lk = 0, fk = 0, ack = 0, fbs = 0;
+            int crc_ok = 0;
+            if (have_frames) {
+                const rk_frames_shm_t *fr = fs.p;
+                lk = atomic_load_explicit(&fr->latest_k, memory_order_acquire);
+                if (lk != 0) {
+                    rk_frame_t cp = fr->slot[lk % RK_RING];
+                    fk = cp.k;
+                    ack = cp.ack_seq;
+                    fbs = cp.brake_state;
+                    crc_ok = cp.magic == RK_MAGIC_FRAME && cp.k == lk && cp.crc32 == rk_frame_crc(&cp);
+                }
+            }
+            uint32_t cnt_total = 0;
+            for (int i = 0; i < 8; i++) {
+                cnt_total += o.cnt[i];
+            }
+            int reset = o.heartbeat < prev_hb;
+            prev_hb = o.heartbeat;
+            key[0] = lk; key[1] = o.state; key[2] = o.applied; key[3] = o.reason; key[4] = 0;   /* last_eval_k and the heartbeat are logged but do not trigger a line: one line per frame */
+            key[5] = cnt_total; key[6] = o.ev_head; key[7] = ack; key[8] = (unsigned long long)reset;
+            if (first || memcmp(key, last, sizeof key) != 0 || reset) {
+                fprintf(f, "%s,%.6f,%llu,%llu,%d,%llu,%llu,%u,%u,%u,%llu,%llu,%u,%u,%u,%d\n", label, (double)rk_mono_ns() / 1e9, (unsigned long long)lk,
+                        (unsigned long long)fk, crc_ok, (unsigned long long)ack, (unsigned long long)fbs, o.state, o.applied, o.reason,
+                        (unsigned long long)o.heartbeat, (unsigned long long)o.last_eval_k, o.agree_count, cnt_total, o.ev_head, reset);
+                fflush(f);
+                memcpy(last, key, sizeof key);
+                first = 0;
+            }
+        }
+        nanosleep(&ms, NULL);
+    }
+    fclose(f);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int a = 1;
@@ -506,6 +581,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(c, "ack") == 0 && n == 0) {
         return cmd_ack();
+    }
+    if (strcmp(c, "trace") == 0 && n == 2) {
+        return cmd_trace(v[0], v[1]);
     }
     if (strcmp(c, "status") == 0 && n <= 1) {
         return cmd_status(n == 1 && strcmp(v[0], "-b") == 0);

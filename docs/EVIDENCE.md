@@ -2,7 +2,7 @@
 
 | Feature | Where (file:function) | Milestone | Notes |
 |---|---|---|---|
-| QNX SDP 8.0.6 cross-compiler `qcc -Vgcc_ntox86_64` | `Makefile` (`$(BUILD)/hello`) | M0 | Builds `qnx/hello/hello.c` for the QEMU x86_64 VM |
+| QNX SDP 8.0 (8.0.6 update) cross-compiler `qcc -Vgcc_ntox86_64` | `Makefile` (`$(BUILD)/hello`) | M0 | Builds `qnx/hello/hello.c` for the QEMU x86_64 VM |
 | Native QNX process on the target VM | `qnx/hello/hello.c:main` | M0 | Smoke test run through `scripts/run_remote.sh` |
 | Tool availability on target: `on`, `slay`, `waitfor`, `slog2info` present; `slm` absent from the VM image | n/a (README, "Target tools") | M0 | Checked with `which` over ssh. At M6 `slm` and `slmctl` were taken from the SDP (see the SLM rows below); their libraries are already in the image |
 | QNX target math library (`-lm`) and C11 libcurves running natively on QNX x86_64 | `libcurves/curves.c:rk_curve_build`, `rk_limits`, `rk_permitted_speed` | M1 | Same golden vectors pass on host gcc and on the VM (`make qnx-test`) |
@@ -49,3 +49,5 @@
 | `slmctl "listall -v"` for the state and pid of every component | `scripts/rk_campaign.sh` (`slm_status.txt`) | M6 | Saved with the campaign logs |
 | SLM's own slog2 record of a death and the restart (`slm: Component 'atp-a' (pid N) terminated by uncaught signal 9`, `Spawned process with pid M`) | `scripts/rk_campaign.sh` (`slm_slog2.txt`), `tools/summarize_runs.py:slm_restart` | M6 | The summariser counts deaths and starts and checks them against the campaign's own pid list |
 | `slm` and `slmctl` deployed from the SDP (`$QNX_TARGET/x86_64/usr/sbin/slm`) | `scripts/deploy.sh` | M6 | `libexpat.so.2`, `libsecpol.so.1` and `libqh.so.1` are already on the VM; no `LD_LIBRARY_PATH` needed |
+| Observing a resource manager and shared memory from outside, one line per frame: `rk_sl_read` of `/rakshak_brake_out`, the frame ring's `latest_k` and CRC | `qnx/faultctl/main.c:cmd_trace`, `tools/summarize_runs.py:prove_inputd`, `prove_braked` | M6 | Proves per injection that a killed `inputd` left no gap in k and that every new `braked` came up latched (INIT, EB) and was released only after a pilot ACK |
+
