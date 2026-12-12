@@ -31,3 +31,8 @@
 | Read-only POSIX shared memory of every other process, through the seqlock, re-opened when a writer restarts | `qnx/telemd/main.c:read_sources`, `src_try_open` | M4 | telemd reads, never writes, the vital objects |
 | libcurves on the target for display curves at 2 Hz | `qnx/telemd/main.c:curve_update` | M4 | `rk_target_build`, `rk_permitted_speed_m`, `rk_limits_m` |
 | Resource-manager event ring decoded into event lines | `qnx/telemd/main.c:braked_events` | M4 | START, HELLO, RELEASED and the latch reasons from `/rakshak_brake_out` |
+| Thread CPU affinity and real-time priority: `ThreadCtl(_NTO_TCTL_RUNMASK)`, `pthread_setschedparam(SCHED_FIFO)` | `qnx/cpuhog/main.c:hog_main` | M5 | One busy thread per CPU at a chosen priority: below the channels' 50 nothing changes, above 50 on one channel's CPU braked times out |
+| Process control for fault injection: `kill(SIGKILL)`, `kill(SIGSTOP/SIGCONT)` on QNX processes, restart under `on` with the same user, priority and CPU | `qnx/faultctl/main.c:cmd_kill`, `cmd_stall`, `scripts/rk_launch.sh`, `scripts/restart.sh` | M5 | `faultctl -w` records the frames until braked latched |
+| Fail-safe chain measured: channel killed, stalled, corrupted, inputd killed, braked killed | `scripts/rk_run.sh`, `scripts/rk_campaign.sh`, `docs/RESULTS.md` | M5 | Counts in frames, never times |
+| Resource-manager access control demonstrated | `scripts/rk_run.sh perm`, `docs/RESULTS.md` | M5 | uid 1002 gets EACCES on `/dev/rakshak/brake`, uid 1001 opens it |
+| Same tests built with qcc and run on the VM, including the closed-loop scenarios | `host/tests/test_scenarios.c`, `Makefile:qnx-test` | M5 | Same stop positions on the host and on QNX |

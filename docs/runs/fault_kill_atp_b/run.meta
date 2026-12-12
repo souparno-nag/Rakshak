@@ -1,3 +1,0 @@
-run=fault_kill_atp_b
-scenario=base
-description=kill atp-b at t=45 s, restarted by the script

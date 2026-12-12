@@ -147,3 +147,36 @@ The DMI (`host/dmi`) keeps everything it draws from the last tick: when the link
 "LINK LOST", and the buttons are disabled. The status shown (dial, target bar) is the highest of the last second (`hold.ts`): a
 rise shows at once, a fall after 1 s; this is display-only and the commands are untouched. All colours, type sizes and spacing
 are in `host/dmi/src/tokens.ts`.
+
+## M5: fault injection, the isolation runs and the OBEY pilot
+
+**faultctl** (root, `qnx/faultctl/main.c`) is the only writer of `/rakshak_fault`; every command is a read-modify-write under the seqlock so
+that a `slip` that restores the tacho scale cannot undo a `radio off` made meanwhile. Commands that take a duration (`stall`, `slip`) block
+for that long, so scripts run them in the background when they need to. `ack` does not touch `/rakshak_dmi_cmd` (telemd is its only
+writer): it increments `ack_cnt` in the fault object, and simd adds the difference to the cab counter exactly as it does for the DMI's
+presses (the pilot's cab path, one counter owned by simd). With `-w`, `kill`, `stall` and `corrupt` also watch the reaction and log it:
+braked's event ring grows by a latch (reason MISMATCH or later), or the plant's fail-safe flag is set (braked dead). Polling is every
+millisecond, and the result is a count: *frames* = the larger of the growth of `latest_k` and of braked's 10 ms tick counter divided by 5
+(rounded); the second term is what measures a dead inputd, where `latest_k` stands still. Every injection appends
+`mono_s,k,fault,arg,detected,frames,reason,ticks` to `/tmp/rakshak/logs/faults.csv`.
+
+**cpuhog** (root) pins one FIFO thread per CPU in the list with `ThreadCtl(_NTO_TCTL_RUNMASK, mask)` and `pthread_setschedparam`. The isolation
+runs use it above and below the channels' priority 50.
+
+**Scripts.** `rk_launch.sh` holds the one launch line per process (used by `start_dev.sh` and `restart.sh`, so a restarted process is started exactly
+as the original). `rk_run.sh <run>` does one run on the target (start, inject at a simulated time, wait for simd, collect into
+`/tmp/rakshak/logs/<run>/`), `rk_campaign.sh N` the fault campaign. The host scripts `run_scenarios.sh`, `fault_campaign.sh` and `fetch_logs.sh`
+call them over ssh, fetch the logs to `build/runs/` (the small evidence files also to `docs/runs/`) and run `tools/summarize_runs.py`.
+The expectations live in `summarize_runs.py`; a missing run is NOT RUN, never PASS.
+
+**OBEY pilot (changed in M5).** The brief's OBEY (3 km/h under the limits and under channel A's `v_perm`, comfort braking at 0.4 m/s^2) did not
+finish `normal` without SB and EB: the indication curve asks for braking about 900 m before the 75 km/h curve at 4,200 m, a 0.4 m/s^2 plan
+starts about 550 m before it, and the pilot's brake control had a dead band. The host closed-loop test (`host/tests/test_scenarios.c`:
+plant, pilots, one channel and a mini braked at 50 ms per cycle, with tacho noise) reproduced the VM's numbers (spad: stop 2,909.8 m on the
+host, 2,911.5 m on the VM) and was used to tune. OBEY now plans every speed drop and the stop at a red signal as the indication curve does
+(`v = -a*T + sqrt((a*T)^2 + vt^2 + 2*a*d)` with a = 0.5 m/s^2 and T = 17.5 s, the lead that T_BS + T_DRIVER + T_INDICATION need), aims 5 km/h
+under `v_perm`, stops 25 m short of the red signal, and brakes at once when channel A reports IndS or worse. The other pilot models are unchanged.
+On the host `normal` now has one IndS (at 3,289 m) and no OvS, WaS, SB or EB, and stops 24 m before S6; it takes about 10 minutes, not
+the brief's 7.
+
+**Scenario `curve_overspeed`** (brief 11.5) is added to `common/rk_scenarios.c`; its run ends at 150 s.

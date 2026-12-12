@@ -8,7 +8,7 @@ All train, track and brake parameters are illustrative.
 
 ## Status
 
-Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal), M4 (`telemd`, the Node bridge and the browser DMI with the observer view).
+Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal), M4 (`telemd`, the Node bridge and the browser DMI with the observer view), M5 (fault injection with `faultctl` and `cpuhog`, the scenario and campaign scripts, `docs/RESULTS.md`).
 
 ## Build and run (M0)
 
@@ -117,6 +117,30 @@ departures in `docs/ARCHITECTURE.md` (M4).
 | `scripts/m4_check.sh isolate 25 12` | `spad`; `telemd` killed at sim t = 45 s, started again 12 s later | The train stopped at 2,911.5 m, 88.5 m before S2, no EB, no SPAD (simd summary). The bridge reported `telemd` lost at once and connected again by itself with a new hello; ticks resumed at 20 per second. The browser showed LINK LOST with the data frozen, then recovered |
 | same, with a client that never reads connected during the run | telemd dropped 101 ticks for it, closed it after 5 s of unsent data; the other client kept 20.0 ticks per second | stop at 2,916.3 m, margin 83.7 m, no EB |
 | DMI buttons in MANUAL (`ws` script against the bridge) | notch 6, brake 50 %, ACK (the second press within 100 ms is ignored), SOS, OVERRIDE | the plant followed notch and handle; the cab counters in the world object moved by one per press |
+
+### Fault injection and results (M5)
+
+```sh
+scripts/run_scenarios.sh [run ...]     # all runs (about an hour: the simulation runs at real time), logs to build/runs/, then docs/RESULTS.md
+scripts/fault_campaign.sh [N]          # 8 fault types x N (default 10) on the 'campaign' scenario; rewrites docs/RESULTS.md
+scripts/fetch_logs.sh [run ...]        # copy /tmp/rakshak/logs/<run>/ from the target
+python3 tools/summarize_runs.py build/runs -o docs/RESULTS.md
+```
+
+Runs: `normal spad spad_sbfail curve_overspeed radio_loss`, the isolation runs `iso_telemd_kill iso_hog49 iso_hog51`, the single-fault
+runs `fault_kill_atp_a fault_kill_atp_b fault_stall_atp_a fault_corrupt_a fault_kill_inputd fault_kill_braked` and `perm`.
+`docs/RESULTS.md` has one row per run (expected, observed, PASS or FAIL, stop position against the EOA, first I/W/SB/EB positions, latch
+reasons) and the campaign table; results are in frames, counts and metres only. By hand, as root on the target:
+
+```
+faultctl [-w] init | kill <name> | stall <name> <s> | corrupt <a|b> | radio on|off | sbfail on|off |
+         slip a <pct> <s> | tagskip <first_id> <count> | ack | status [-b]
+cpuhog -p prio -C cpu-list -t seconds
+restart.sh braked|inputd|atp-a|atp-b|telemd|trackd      (starts a killed process as start_dev.sh did)
+```
+
+`-w` waits for braked (or the plant's fail-safe) to react and logs the frames it took. Every injection appends a line (frame k, monotonic time)
+to `/tmp/rakshak/logs/faults.csv`. `make host-test` also runs `host/tests/test_scenarios.c`, a closed-loop run of the scenarios on the host.
 
 ### Target directory
 
