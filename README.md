@@ -8,7 +8,7 @@ All train, track and brake parameters are illustrative.
 
 ## Status
 
-Milestone M0: repository skeleton and build/deploy plumbing only. No Rakshak logic yet.
+Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`).
 
 ## Build and run (M0)
 
@@ -23,6 +23,14 @@ scripts/run_remote.sh hello   # or: scripts/run_remote.sh <ip> hello
 ```
 
 `TARGET=<ip> make deploy` and an explicit IP argument both override `.env`.
+
+### Tests
+
+```sh
+make host-test    # libcurves vs golden vectors, host gcc
+make qnx-test     # same tests built with qcc, deployed with the golden files, run on the VM (needs TARGET)
+make golden       # regenerate host/tests/golden/*.csv from tools/curves_ref.py (never edit them by hand)
+```
 
 ### Target directory
 
