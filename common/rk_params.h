@@ -30,3 +30,43 @@
 #define RK_CURVE_N        12001         /* SPAN / STEP + 1 points */
 #define RK_A_FLOOR        0.05          /* m/s^2, deceleration floor on steep falling grades */
 #define RK_BISECT_ITERS   30
+
+/* ---- rest of section 9.2 (used by libatp, simd, inputd, braked from later milestones on) ---- */
+#define RK_T_CYCLE_NS        50000000LL  /* 50 ms ATP cycle */
+#define RK_T_CYCLE_S         0.05
+#define RK_T_RADIO_TIMEOUT   6.0         /* s */
+#define RK_T_ADVICE_MAX_AGE  5.0         /* s */
+#define RK_STANDSTILL_V      (0.1 * RK_KMH)   /* both tachos below this ... */
+#define RK_STANDSTILL_FRAMES 20               /* ... for this many frames (1 s) */
+#define RK_TACHO_DELTA_MIN   (2.0 * RK_KMH)   /* plausibility: |v_a - v_b| > max(2 km/h, 5% of larger) */
+#define RK_TACHO_DELTA_FRAC  0.05
+#define RK_TACHO_FRAMES      20
+#define RK_TAG_WINDOW_M      20.0
+#define RK_V_ONSIGHT         (15.0 * RK_KMH)
+#define RK_V_POSTTRIP        (15.0 * RK_KMH)
+#define RK_POSTTRIP_DIST_M   200.0
+#define RK_PEER_MARGIN_M     20.0
+#define RK_A_EST_MAX         0.6          /* m/s^2 */
+#define RK_A_EST_FRAMES      20
+#define RK_RELEASE_WINDOW_S  2.0
+#define RK_L_DOUBT_BASE_M    5.0
+#define RK_L_DOUBT_FRAC      0.05
+
+/* ---- train A and plant (section 11.2, 11.3) ---- */
+#define RK_TRAIN_LENGTH_M    400.0
+#define RK_TRAIN_MASS_KG     1.0e6
+#define RK_TRAIN_VMAX        (130.0 * RK_KMH)
+#define RK_TRAC_F_MAX_N      450.0e3
+#define RK_TRAC_P_MAX_W      7.5e6
+#define RK_TRAC_NOTCHES      8
+#define RK_RES_C0            0.006        /* running resistance per unit mass: c0 + c1 v + c2 v^2 (m/s^2, v in m/s) */
+#define RK_RES_C1            0.0002
+#define RK_RES_C2            0.000045
+#define RK_TRACTION_CUT_S    0.5          /* traction cut this long after a Rakshak SB or EB */
+#define RK_BRAKE_RELEASE_S   2.0
+#define RK_TACHO_A_BIAS      1.005        /* tacho A reads +0.5% high */
+#define RK_TACHO_B_BIAS      0.995        /* tacho B reads -0.5% low */
+#define RK_TACHO_NOISE_SIGMA 0.002        /* multiplicative, 0.2% */
+#define RK_SIM_DT_NS         10000000LL   /* simd tick: 10 ms */
+#define RK_SIM_DT_S          0.01
+#define RK_BRAKED_HB_STALE_TICKS 5        /* simd: heartbeat unchanged this long means EB (section 10.3) */
