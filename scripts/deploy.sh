@@ -23,4 +23,17 @@ ssh $OPTS "$USER_@$IP" "mkdir -p $DIR/bin/.incoming $DIR/config $DIR/tests /tmp/
 scp -q $OPTS "$ROOT"/build/qnx-x86_64/* "$USER_@$IP:$DIR/bin/.incoming/"
 # shellcheck disable=SC2086
 ssh $OPTS "$USER_@$IP" "cd $DIR/bin/.incoming && for f in *; do mv -f \$f ../\$f; done"
+# If `make qnx-test` built the test binaries, ship them and the golden vectors too (brief 13.2, 13.3).
+TESTS="$ROOT/build/qnx-x86_64-tests"
+if [ -d "$TESTS" ]; then
+    # shellcheck disable=SC2086
+    ssh $OPTS "$USER_@$IP" "mkdir -p $DIR/tests/.incoming $DIR/tests/golden"
+    # shellcheck disable=SC2086
+    scp -q $OPTS "$TESTS"/* "$USER_@$IP:$DIR/tests/.incoming/"
+    # shellcheck disable=SC2086
+    scp -q $OPTS "$ROOT"/host/tests/golden/*.csv "$USER_@$IP:$DIR/tests/golden/"
+    # shellcheck disable=SC2086
+    ssh $OPTS "$USER_@$IP" "cd $DIR/tests/.incoming && for f in *; do mv -f \$f ../\$f; done"
+    echo "deployed tests to $USER_@$IP:$DIR/tests"
+fi
 echo "deployed to $USER_@$IP:$DIR/bin"
