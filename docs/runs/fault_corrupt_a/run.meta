@@ -1,0 +1,3 @@
+run=fault_corrupt_a
+scenario=base
+description=corrupt channel A's state at t=45 s

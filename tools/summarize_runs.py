@@ -206,14 +206,17 @@ def exp_iso_hog51(r):
             "%s; %s; latches: %s; releases after the first latch: %d" % (r.stop_text(), r.positions_text(), r.latch_text(), len(rel)))
 
 
-def fault_run(reason, bound, what, fault_key=None):
+def fault_run(reason, bound, what, restarted_braked=False):
     def f(r):
         fr = r.fault_rows()
         x = fr[0] if fr else {}
         det = x.get("detected") == "1"
         frames = num(x.get("frames"))
         k0 = int(r.latches[0]["k"]) if r.latches else 0
-        later = [y for y in r.releases if int(y["k"]) > k0] if r.latches else r.releases[1:]
+        if restarted_braked:       # the new braked rewrote braked.csv: START (latched), then RELEASED by the auto-ACK
+            later = r.releases
+        else:
+            later = [y for y in r.releases if int(y["k"]) > k0] if r.latches else r.releases[1:]
         checks = [("injected", bool(x)), ("detected", det), ("reaction is %s" % reason, x.get("reason") == reason),
                   ("within %d frame(s)" % bound, frames is not None and frames <= bound),
                   ("released again by the pilot's ACK", bool(later)),
@@ -258,7 +261,7 @@ RUNS = OrderedDict([
     ("fault_stall_atp_a", ("base, stall atp-a for 2 s at t = 45 s", fault_run("TIMEOUT", BOUND["stall"], "a stalled channel"))),
     ("fault_corrupt_a", ("base, corrupt channel A at t = 45 s", fault_run("MISMATCH", BOUND["corrupt"], "a corrupted channel"))),
     ("fault_kill_inputd", ("base, kill inputd at t = 45 s", fault_run("INPUT_LOST", BOUND["kill_inputd"], "a killed inputd"))),
-    ("fault_kill_braked", ("base, kill braked at t = 45 s", fault_run("PLANT_FAILSAFE", BOUND["kill_braked"], "a killed braked (the plant's fail-safe valve)"))),
+    ("fault_kill_braked", ("base, kill braked at t = 45 s", fault_run("PLANT_FAILSAFE", BOUND["kill_braked"], "a killed braked (the plant's fail-safe valve)", True))),
     ("perm", ("device permissions", exp_perm)),
 ])
 

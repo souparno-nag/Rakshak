@@ -345,6 +345,12 @@ int main(int argc, char **argv)
         if (model != RK_PILOT_MANUAL && !no_brake && plant.v_mps == 0.0 && brake_state == RK_BRK_EB_LATCHED) {
             pout.notch = 0;   /* standing with the EB latched (mission start, recovery): the pilot waits with the throttle closed */
         }
+        /* A driver who obeys does not open the throttle while Rakshak's command is still applied: the new permitted speed can reach the
+         * pilot a tick before braked drops the command, and the plant would lock the traction out until the throttle is closed
+         * (found on the VM in radio_loss: the pilot never closed it again). INATTENTIVE and OVERSPEED keep the throttle up on purpose. */
+        if ((model == RK_PILOT_OBEY || model == RK_PILOT_AGGRESSIVE) && rak_cmd != RK_CMD_NONE) {
+            pout.notch = 0;
+        }
         v_target_kmh = pout.v_target_mps / RK_KMH;
 
         /* ---- 4. plant ---- */

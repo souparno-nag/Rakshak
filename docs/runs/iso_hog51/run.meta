@@ -1,0 +1,3 @@
+run=iso_hog51
+scenario=base
+description=cpuhog -p 51 -C 2 for 5 s from t=20 s

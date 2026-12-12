@@ -1,0 +1,2 @@
+mono_s,k,fault,arg,detected,frames,reason,ticks
+17387.991,913,kill,inputd,1,3,INPUT_LOST,14

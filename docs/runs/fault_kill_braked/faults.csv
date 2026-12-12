@@ -1,0 +1,2 @@
+mono_s,k,fault,arg,detected,frames,reason,ticks
+17643.627,912,kill,braked,1,1,PLANT_FAILSAFE,0

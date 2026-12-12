@@ -81,6 +81,7 @@ for f in $L/*.csv $L/*.out; do
     case "$f" in */summary.csv) ;; *) [ -f "$f" ] && cp "$f" "$D/" ;; esac
 done
 slog2info 2>/dev/null | grep -E "braked|atp_|inputd|simd|trackd|telemd|faultctl|cpuhog" | sed 's/^[A-Za-z]* [0-9]* //' | awk -v s="$START_HMS" '$1 >= s' >"$D/slog2.txt"
+[ "$RUN" = perm ] && cp $L/perm.txt "$D/"
 $FC status >"$D/braked_status.txt" 2>&1
 { echo "run=$RUN"; echo "scenario=$SCEN"; echo "description=$DESC"; } >"$D/run.meta"
 [ -f "$D/summary.csv" ] && tail -1 "$D/summary.csv"

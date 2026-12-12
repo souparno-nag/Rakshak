@@ -1,0 +1,2 @@
+scenario,end_reason,sim_time_s,stop_pos_m,eoa_m,margin_to_eoa_m,max_speed_kmh,first_I_m,first_W_m,first_SB_m,first_EB_m,spads,latches
+curve_overspeed,timeout,150.0,4777.7,11900,7122.3,103.5,3285.0,3563.8,3612.6,,0,0

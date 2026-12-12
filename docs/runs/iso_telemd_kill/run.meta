@@ -1,0 +1,3 @@
+run=iso_telemd_kill
+scenario=spad
+description=telemd killed at t=20 s

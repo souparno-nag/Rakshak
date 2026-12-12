@@ -1,0 +1,3 @@
+run=perm
+scenario=spad
+description=device permissions as uid 1002

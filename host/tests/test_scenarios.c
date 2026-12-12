@@ -122,6 +122,7 @@ static result_t run_scenario(const char *name)
         pin.atp_status = (int)v.status;
         rk_pilot_step(&pin, &po);
         if (sc->pilot != RK_PILOT_MANUAL && W.v == 0.0 && W.brake_state == RK_BRK_EB_LATCHED) { po.notch = 0; }
+        if ((sc->pilot == RK_PILOT_OBEY || sc->pilot == RK_PILOT_AGGRESSIVE) && W.applied != RK_CMD_NONE) { po.notch = 0; }   /* as simd */
         W.pilot_notch = po.notch;
         W.pilot_handle = po.handle;
 

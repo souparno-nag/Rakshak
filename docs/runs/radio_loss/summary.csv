@@ -1,0 +1,2 @@
+scenario,end_reason,sim_time_s,stop_pos_m,eoa_m,margin_to_eoa_m,max_speed_kmh,first_I_m,first_W_m,first_SB_m,first_EB_m,spads,latches
+radio_loss,timeout,900.0,1511.6,6000,4488.4,53.9,,,1301.1,,0,0
