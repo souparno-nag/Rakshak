@@ -8,7 +8,7 @@ All train, track and brake parameters are illustrative.
 
 ## Status
 
-Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`).
+Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected).
 
 ## Build and run (M0)
 
@@ -31,6 +31,26 @@ make host-test    # libcurves vs golden vectors, host gcc
 make qnx-test     # same tests built with qcc, deployed with the golden files, run on the VM (needs TARGET)
 make golden       # regenerate host/tests/golden/*.csv from tools/curves_ref.py (never edit them by hand)
 ```
+
+### Processes (M2)
+
+Runtime files and logs go to `/tmp/rakshak/` on the target (not `/data`, which is small): pid files in `run/`, `<name>.csv` event logs and `summary.csv` in `logs/`. Every process also logs to slog2 under its own name (`slog2info | grep simd`).
+
+```
+simd [-s scenario] [-T seconds] [-S seed] [-v] [--no-brake-interface] [-h]
+inputd [-T seconds] [-v] [-h]
+```
+
+| Flag | Meaning |
+|---|---|
+| `simd -s name` | scenario: `normal`, `spad`, `spad_sbfail`, `base`, `campaign`, `radio_loss` (default `normal`) |
+| `simd -T secs` | end the run after this many simulated seconds (default: the scenario's timeout) |
+| `simd -S seed` | tacho noise seed (default: the scenario's), runs repeat exactly for a given seed |
+| `simd --no-brake-interface` | **test only**: ignore `/rakshak_brake_out`, so simd runs before `braked` exists. Without it, a missing or stale `braked` applies the emergency brake (fail-safe) |
+| `inputd -T secs` | exit after this many seconds (default: until SIGTERM) |
+| `-v` | also log to stderr |
+
+`scripts/m2_demo.sh [seconds] [scenario]` runs both on the VM with `on` (inputd on CPU 1 at priority 52 FIFO, simd on CPU 0 at 54 FIFO) and prints the logs. Until the channels exist, `inputd` logs one line per second instead of sending frame pulses.
 
 ### Target directory
 

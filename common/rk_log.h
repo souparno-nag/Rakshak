@@ -94,7 +94,7 @@ static inline int rk_log_init(const char *name, int verbose)
     cfg.verbosity_level = SLOG2_INFO;
     cfg.buffer_set_name = rk_log_name_;
     cfg.buffer_config[0].buffer_name = "main";
-    cfg.buffer_config[0].num_pages = 4;
+    cfg.buffer_config[0].num_pages = 32;   /* 4 kB pages: a once-a-second log must outlast a long run */
     if (slog2_register(&cfg, &rk_log_buf_, 0) != 0) {
         fprintf(stderr, "%s: slog2_register failed: %s\n", name, strerror(errno));
         rk_log_buf_ = NULL;

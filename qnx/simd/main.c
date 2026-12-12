@@ -431,8 +431,13 @@ int main(int argc, char **argv)
     FILE *sum = rk_csv_open("summary.csv",
                             "scenario,end_reason,sim_time_s,stop_pos_m,eoa_m,margin_to_eoa_m,max_speed_kmh,first_I_m,first_W_m,first_SB_m,first_EB_m,spads,latches", 0);
     if (sum != NULL) {
-        fprintf(sum, "%s,%s,%.1f,%.1f,%.0f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%llu\n", sc->name, end_reason, t_end, plant.front_m, eoa_m,
-                eoa_m - plant.front_m, max_v / RK_KMH, first_i, first_w, first_sb, first_eb, spads, (unsigned long long)latch_total);
+        char fi[24] = "", fw[24] = "", fsb[24] = "", feb[24] = "";   /* empty when the event never happened */
+        if (first_i >= 0) { snprintf(fi, sizeof fi, "%.1f", first_i); }
+        if (first_w >= 0) { snprintf(fw, sizeof fw, "%.1f", first_w); }
+        if (first_sb >= 0) { snprintf(fsb, sizeof fsb, "%.1f", first_sb); }
+        if (first_eb >= 0) { snprintf(feb, sizeof feb, "%.1f", first_eb); }
+        fprintf(sum, "%s,%s,%.1f,%.1f,%.0f,%.1f,%.1f,%s,%s,%s,%s,%d,%llu\n", sc->name, end_reason, t_end, plant.front_m, eoa_m,
+                eoa_m - plant.front_m, max_v / RK_KMH, fi, fw, fsb, feb, spads, (unsigned long long)latch_total);
         fclose(sum);
     }
     rk_log(RK_LOG_INFO, "SUMMARY scenario=%s end=%s t=%.1fs stop_pos=%.1f m final_target=S%d@%.0f m margin=%.1f m max_speed=%.1f km/h spads=%d latches=%llu wall=%.1fs",
