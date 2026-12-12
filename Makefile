@@ -14,7 +14,8 @@ HBUILD   := build/host
 -include .env
 TARGET   ?=
 
-QNX_BINS := $(BUILD)/hello
+QNX_BINS := $(BUILD)/hello $(BUILD)/simd $(BUILD)/inputd
+QFLAGS   := $(CFLAGS) -D_QNX_SOURCE
 
 .PHONY: all qnx host-test qnx-test golden deploy clean
 
@@ -25,6 +26,19 @@ qnx: $(QNX_BINS)
 $(BUILD)/hello: qnx/hello/hello.c
 	@mkdir -p $(BUILD)
 	$(QCC) $(QNX_VAR) $(CFLAGS) -o $@ $<
+
+# Process sources (each links the common code it needs).
+SIMD_SRC   := qnx/simd/main.c qnx/simd/plant.c qnx/simd/pilot.c libcurves/curves.c common/rk_shm.c common/rk_crc32.c common/rk_track_line1.c common/rk_scenarios.c
+INPUTD_SRC := qnx/inputd/main.c common/rk_shm.c common/rk_crc32.c
+PROC_DEPS  := $(wildcard common/*.h common/*.c libcurves/*.[ch] qnx/simd/*.[ch] qnx/inputd/*.c)
+
+$(BUILD)/simd: $(PROC_DEPS)
+	@mkdir -p $(BUILD)
+	$(QCC) $(QNX_VAR) $(QFLAGS) $(INC) -Iqnx/simd -o $@ $(SIMD_SRC) -lm -lslog2
+
+$(BUILD)/inputd: $(PROC_DEPS)
+	@mkdir -p $(BUILD)
+	$(QCC) $(QNX_VAR) $(QFLAGS) $(INC) -o $@ $(INPUTD_SRC) -lm -lslog2
 
 # ---- tests ----
 # All tests run on the host (host-test) and, built with qcc, on the VM (qnx-test).

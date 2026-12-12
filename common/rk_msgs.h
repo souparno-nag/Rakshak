@@ -168,8 +168,7 @@ typedef struct {                        /* /rakshak_fault, writer faultctl, on d
     uint32_t tag_skip_mask;             /* simd: bit n set = tag id n is not read */
     double   tacho_a_scale;             /* simd: multiplies tacho A (0 or 1 = normal) */
     uint32_t corrupt_seq, corrupt_mask; /* atp hook: bit 0 = channel A, bit 1 = channel B */
-    int32_t  inputd_stall_ms;           /* inputd: sleep this long once per change of seq (vital-loop stall test) */
-    int32_t  _pad;
+    int32_t  _pad, _pad2;
 } rk_fault_t;
 _Static_assert(sizeof(rk_fault_t) == 40, "rk_fault_t size");
 
