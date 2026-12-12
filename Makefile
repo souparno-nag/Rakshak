@@ -6,6 +6,7 @@ QNX_VAR  ?= -Vgcc_ntox86_64
 CFLAGS   := -std=c11 -Wall -Wextra -Werror -O2 -ffp-contract=off
 BUILD    := build/qnx-x86_64
 HBUILD   := build/host
+-include .env
 TARGET   ?=
 
 QNX_BINS := $(BUILD)/hello
@@ -31,7 +32,7 @@ golden:
 	@echo "golden: no golden tests yet (M0)"
 
 deploy:
-	@test -n "$(TARGET)" || { echo "usage: make deploy TARGET=<ip>"; exit 2; }
+	@test -n "$(TARGET)" || { echo "set TARGET in .env or: make deploy TARGET=<ip>"; exit 2; }
 	scripts/deploy.sh $(TARGET)
 
 clean:
