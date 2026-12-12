@@ -774,6 +774,14 @@ static int build_tick(jb_t *j, const snap_t *s, int64_t now, int with_curve)
         jnull(j, "trainB");
         jnull(j, "cab");
     }
+    jopen(j, "dmi", '{');                      /* what telemd holds for simd: the DMI shows this, not its own guess */
+    jb(j, "manual", g_cmd.manual);
+    ji(j, "notch", g_cmd.notch);
+    jnum(j, "handle", g_cmd.handle, 2);
+    ji(j, "ack", g_cmd.ack_cnt);
+    ji(j, "sos", g_cmd.sos_cnt);
+    ji(j, "override", g_cmd.override_cnt);
+    jclose(j, '}');
     jopen(j, "atp", '{');
     put_channel(j, "A", s, 0, src_age_s(&S_sta, now));
     put_channel(j, "B", s, 1, src_age_s(&S_stb, now));
