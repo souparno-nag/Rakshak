@@ -122,7 +122,12 @@ static double dmax2(double a, double b) { return a > b ? a : b; }
 
 int rk_limits(const rk_target_t *t, double v_est, double a_est, rk_limits_t *out)
 {
-    if (t == NULL || out == NULL || !(v_est >= 0.0) || !isfinite(v_est) || !isfinite(a_est)) {
+    return rk_limits_m(t, v_est, a_est, 0.0, out);
+}
+
+int rk_limits_m(const rk_target_t *t, double v_est, double a_est, double odo_margin, rk_limits_t *out)
+{
+    if (t == NULL || out == NULL || !(odo_margin >= 0.0) || !isfinite(odo_margin) || !(v_est >= 0.0) || !isfinite(v_est) || !isfinite(a_est)) {
         return -1;
     }
     if (t->kind == RK_TARGET_SPEED && v_est <= t->v_target) {
@@ -143,10 +148,11 @@ int rk_limits(const rk_target_t *t, double v_est, double a_est, rk_limits_t *out
     double sbi1 = 0.0, sbi;
     if (t->kind == RK_TARGET_EOA) {
         sbi1 = rk_pos_for_speed(&t->sbd, v) - v * RK_T_BS;
-        sbi = sbi1 < sbi2 ? sbi1 : sbi2;
+        double sbi2_m = sbi2 - odo_margin;   /* both limits referred to pos_est */
+        sbi = sbi1 < sbi2_m ? sbi1 : sbi2_m;
         out->has_sbi1 = 1;
     } else {
-        sbi = sbi2;
+        sbi = sbi2 - odo_margin;
         out->has_sbi1 = 0;
     }
     out->ebi = ebi;
@@ -162,16 +168,21 @@ int rk_limits(const rk_target_t *t, double v_est, double a_est, rk_limits_t *out
 }
 
 /* True if speed vk is permitted at pos_est (limits not relevant counts as permitted). */
-static int speed_ok(const rk_target_t *t, double vk, double pos_est, double a_est)
+static int speed_ok(const rk_target_t *t, double vk, double pos_est, double margin, double a_est)
 {
     rk_limits_t lim;
-    int r = rk_limits(t, vk, a_est, &lim);
+    int r = rk_limits_m(t, vk, a_est, margin, &lim);
     return r == 0 || (r == 1 && pos_est <= lim.p);
 }
 
 double rk_permitted_speed(const rk_target_t *t, double pos_est, double v_mrsp, double a_est)
 {
-    if (t == NULL || !isfinite(pos_est) || !isfinite(v_mrsp) || v_mrsp < 0.0 || !isfinite(a_est)) {
+    return rk_permitted_speed_m(t, pos_est, 0.0, v_mrsp, a_est);
+}
+
+double rk_permitted_speed_m(const rk_target_t *t, double pos_est, double odo_margin, double v_mrsp, double a_est)
+{
+    if (t == NULL || !(odo_margin >= 0.0) || !isfinite(odo_margin) || !isfinite(pos_est) || !isfinite(v_mrsp) || v_mrsp < 0.0 || !isfinite(a_est)) {
         return 0.0;
     }
     if (t->kind == RK_TARGET_SPEED && pos_est >= t->pos) {
@@ -179,15 +190,15 @@ double rk_permitted_speed(const rk_target_t *t, double pos_est, double v_mrsp, d
     }
     double lo = t->kind == RK_TARGET_SPEED ? t->v_target : 0.0;
     double hi = v_mrsp;
-    if (speed_ok(t, hi, pos_est, a_est)) {
+    if (speed_ok(t, hi, pos_est, odo_margin, a_est)) {
         return hi;
     }
-    if (!speed_ok(t, lo, pos_est, a_est)) {
+    if (!speed_ok(t, lo, pos_est, odo_margin, a_est)) {
         return lo;
     }
     for (int n = 0; n < RK_BISECT_ITERS; n++) {
         double mid = (lo + hi) / 2;
-        if (speed_ok(t, mid, pos_est, a_est)) {
+        if (speed_ok(t, mid, pos_est, odo_margin, a_est)) {
             lo = mid;
         } else {
             hi = mid;

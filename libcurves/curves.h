@@ -57,6 +57,12 @@ int    rk_target_build(rk_target_t *t, rk_target_kind_t kind, double pos, double
  * -1 on invalid arguments. a_est is clamped below at 0 as in the reference. */
 int    rk_limits(const rk_target_t *t, double v_est, double a_est, rk_limits_t *out);
 
+/* As rk_limits, with the odometry margin odo_margin = pos_max - pos_est (>= 0) applied as in brief 9.4:
+ * SBI = min(SBI1, SBI2 - margin) for EOA targets, SBI2 - margin for SPEED targets; W, P and I follow from that SBI.
+ * rk_limits(t, v, a, out) is rk_limits_m with a margin of 0 (the golden vectors have pos_max = pos_est). */
+int    rk_limits_m(const rk_target_t *t, double v_est, double a_est, double odo_margin, rk_limits_t *out);
+double rk_permitted_speed_m(const rk_target_t *t, double pos_est, double odo_margin, double v_mrsp, double a_est);
+
 /* Step 5: highest speed in [v_target, v_mrsp] with pos_est <= P(v), by 30 bisection steps.
  * Fail-safe: returns 0 on invalid arguments. */
 double rk_permitted_speed(const rk_target_t *t, double pos_est, double v_mrsp, double a_est);

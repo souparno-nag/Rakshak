@@ -56,3 +56,12 @@ int rk_l1_next_signal(double x, double *pos_out)
     }
     return -1;
 }
+
+static const rk_trackdb_t l1_db = {
+    RK_L1_N_TAG, rk_l1_tag_pos, RK_L1_N_SIG, rk_l1_sig_pos, RK_L1_N_SEG, rk_l1_seg, rk_l1_grad, RK_TRAIN_VMAX
+};
+
+const rk_trackdb_t *rk_l1_trackdb(void)
+{
+    return &l1_db;
+}
