@@ -71,7 +71,8 @@ Process wiring (`scripts/start_dev.sh <scenario>`): braked (root, 55f, CPU 1) cr
 (uid 1004); atp A (CPU 2) and B (CPU 3) (uid 1001); inputd (uid 1003). Shared-memory objects are 0644 and owned by their
 single writer; start_dev.sh clears old ones first because a different user cannot reopen them.
 
-Departures from the brief, each found by running on the VM:
+Departures from the brief, each found by running on the VM (items 1, 2, 3 and 5 are now written into the brief itself, in
+sections 8.3, 10.2, 12 and 13.4; the rest are implementation notes):
 
 1. **inputd needs `PROCMGR_AID_CONNECTION`.** Brief 13.4 starts inputd as plain `-u 1003:1003`, but `MsgSendPulse` to a channel
    owned by another user returns EPERM without that ability. `start_dev.sh` adds `-A connection,allow,nonroot`; the SLM
@@ -86,8 +87,9 @@ Departures from the brief, each found by running on the VM:
 4. **Automatic pilots close the throttle when standing with braked latched.** Otherwise the EB at mission start (throttle
    open, EB commanded for more than 0.5 s) sets the traction lockout, which then never clears. After a Rakshak intervention
    while moving, the throttle still stays up, as 11.4 says.
-5. **Priorities.** A pulse sent with priority -1 makes the receiving thread run at the sender's priority while it handles
-   the pulse: atp shows 52f in `pidin` though it was started at 50f.
+5. **Priorities.** A pulse lifts the receiving thread to the pulse's priority while it handles it, so a pulse sent with -1
+   made atp run at inputd's 52. inputd now sends frame pulses at an explicit `RK_FRAME_PULSE_PRIO` (50), and `pidin`
+   shows atp at 50f. Brief 8.3 says the same now.
 6. **slog2 buffer-set names** replace the hyphen with an underscore: `atp-a` is `atp_a` in `slog2info`.
 7. **Statuses can flicker around a limit** (IndS/NoS, OvS/WaS) because tacho noise moves v_est across the limit from frame
    to frame. The commands (SB, EB) are latched and do not flicker. There is no hysteresis in 9.7.

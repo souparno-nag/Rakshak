@@ -24,3 +24,4 @@
 | Device permissions as access control (EACCES) | `qnx/braked/main.c` (`attr.uid/gid`, mode 0600) | M3b | uid 1002 gets EACCES opening `/dev/rakshak/brake`; `cat /dev/rakshak/brake-status` works |
 | CPU pinning and priorities per process: `on -C <cpu> -p <prio>f` | `scripts/start_dev.sh` | M3b | braked and inputd on CPU 1, simd and trackd on CPU 0, atp A on CPU 2 and B on CPU 3 |
 | Process monitoring: `waitfor`, `slay`, `pidin` | `scripts/start_dev.sh`, `scripts/stop.sh`, `scripts/m3b_check.sh` | M3b | |
+| Pulse priority: `MsgSendPulse(coid, 50, ...)` sets the priority the receiving channel runs at while handling the pulse | `qnx/inputd/main.c:channel_pulse`, `common/rk_params.h:RK_FRAME_PULSE_PRIO` | M3b | `pidin` shows atp at 50f (52f with priority -1) |
