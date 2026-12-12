@@ -307,7 +307,7 @@ def prove_inputd(tr, t_inj):
     ev["non_run"] = sum(1 for r in tr if _i(r, "state") != ST_RUN)
     ev["resets"] = sum(1 for r in tr if _i(r, "hb_reset") == 1)
     cnts = [_i(r, "cnt_total") for r in tr]
-    ev["cnt"] = "%d to %d" % (cnts[0], cnts[-1]) if cnts[0] != cnts[-1] else "%d, unchanged" % cnts[0]
+    ev["cnt"] = "%d, unchanged" % cnts[0] if len(set(cnts)) == 1 else "%d to %d (changed)" % (min(cnts), max(cnts))
     ev["crc_bad"] = sum(1 for r in tr if _i(r, "frame_crc_ok") != 1)
     seq = []   # (t, latest_k) at every change of latest_k
     for r in tr:
@@ -325,7 +325,7 @@ def prove_inputd(tr, t_inj):
     le = [_i(r, "last_eval_k") for r in tr]
     ev["eval_advanced"] = le[-1] > le[0]
     ok = (ev["frames"] >= 5 and ev["after"] >= 3 and ev["max_dk"] == 1 and ev["min_dk"] == 1 and ev["crc_bad"] == 0 and ev["non_run"] == 0
-          and cnts[0] == cnts[-1] and ev["resets"] == 0 and ev["eval_advanced"])
+          and len(set(cnts)) == 1 and ev["resets"] == 0 and ev["eval_advanced"])
     return ok, ev
 
 
@@ -600,6 +600,11 @@ def main():
               "frame), not from a latch event. In RUN every frame braked evaluates either has two agreeing votes or bumps a latch counter, so \"state RUN, counters unchanged\" means no frame "
               "was evaluated without both votes. The longest time from a component's death to its replacement's start, from slm's own slog2 time stamps (1 ms resolution; VM times, not representative): %s.\n"
               % (", ".join("%d ms (`%s`)" % (v, k) for k, v in sorted(gaps.items()) if k in ("inputd", "braked")) or "not recorded"))
+            if "kill inputd" in proof:
+                iv = [ev["max_interval_ms"] for _, _, _, ev in proof["kill inputd"][0] if ev.get("max_interval_ms") is not None]
+                if iv:
+                    w("SLM starts `inputd` again within that time, but the new process still has to start and wait for its first timer tick: the longest interval between two frames around a kill was %.0f ms "
+                      "(nominal 50 ms; braked's INPUT_LOST threshold is 150 ms). The frame count never skipped.\n" % max(iv))
         if "kill inputd" in proof:
             per, nl, nm = proof["kill inputd"]
             w("`kill inputd`: %d latched, %d masked and verified, %d failed.\n" % (nl, nm, len(per) - nl - nm))
