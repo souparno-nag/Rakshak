@@ -25,8 +25,8 @@ wait_run 60 || echo "campaign: the system did not reach RUN at the start"
 sleep 2
 
 # type: command words ; process to restart afterwards
-for spec in "kill atp-a|atp-a" "kill atp-b|atp-b" "stall atp-a 2|" "stall atp-b 2|" "corrupt a|" "corrupt b|" "kill inputd|inputd" "kill braked|braked"; do
-    cmd=${spec%%|*}; again=${spec##*|}
+for spec in "kill atp-a:atp-a" "kill atp-b:atp-b" "stall atp-a 2:" "stall atp-b 2:" "corrupt a:" "corrupt b:" "kill inputd:inputd" "kill braked:braked"; do
+    cmd=${spec%%:*}; again=${spec##*:}
     name=$(echo "$cmd" | awk '{print $1" "$2}')
     i=1
     while [ $i -le $N ]; do

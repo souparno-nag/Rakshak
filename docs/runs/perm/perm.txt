@@ -1,0 +1,13 @@
+--- ls -l /dev/rakshak
+total 0
+crw-------  1 user1 user1 0,   1 2026-12-12 12:31 brake
+cr--r--r--  1 user1 user1 0,   1 2026-12-12 12:31 brake-status
+--- as uid 1002: cat /dev/rakshak/brake
+cat: /dev/rakshak/brake: Permission denied
+exit=1
+--- as uid 1002: cat /dev/rakshak/brake-status
+state=RUN applied=NONE reason=- k=99 mismatch=0 timeout=0 chan_lost=0 input_lost=0
+exit=0
+--- as uid 1001 (the ATP user): open /dev/rakshak/brake
+opened
+exit=0

@@ -1,0 +1,4 @@
+run=campaign
+scenario=campaign
+description=8 fault types x 10
+n=10
