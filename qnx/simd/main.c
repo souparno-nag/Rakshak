@@ -331,6 +331,9 @@ int main(int argc, char **argv)
         /* ---- 3. pilot ---- */
         rk_pilot_in_t pin = { model, plant.v_mps, plant.front_m, status_ok, v_perm_a, dmi.notch, dmi.handle };
         rk_pilot_step(&pin, &pout);
+        if (model != RK_PILOT_MANUAL && !no_brake && plant.v_mps == 0.0 && brake_state == RK_BRK_EB_LATCHED) {
+            pout.notch = 0;   /* standing with the EB latched (mission start, recovery): the pilot waits with the throttle closed */
+        }
         v_target_kmh = pout.v_target_mps / RK_KMH;
 
         /* ---- 4. plant ---- */

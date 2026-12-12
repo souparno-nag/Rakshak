@@ -21,6 +21,7 @@
 #define TICK_NS          10000000LL
 #define INPUT_LOST_NS    150000000LL
 #define RELEASE_AGREE    10
+#define VOTE_HIST        8
 
 static volatile sig_atomic_t g_stop;
 static void on_signal(int sig) { (void)sig; g_stop = 1; }
@@ -31,8 +32,8 @@ typedef struct {
     uint32_t cnt[8];
     rk_brake_ev_t ev[RK_BRAKE_EVENTS];
     uint32_t ev_head;
-    rk_vote_t votes[2];
-    int      have_vote[2];
+    rk_vote_t votes[2][VOTE_HIST];     /* recent votes per channel, indexed by k % VOTE_HIST (see evaluate) */
+    int      have_vote[2][VOTE_HIST];
     void    *bound[2];                 /* the OCB that said HELLO for each channel */
     uint64_t seen_k;                   /* latest_k as of the last change */
     int64_t  seen_t_ns;
@@ -112,18 +113,33 @@ static void latch(uint32_t r, uint32_t channel)
     } else {
         B.applied = RK_CMD_EB;
         B.agree_count = 0;
+        static int64_t last_diag_ns;   /* why a release keeps failing, at most once a second */
+        int64_t now = rk_mono_ns();
+        if (now - last_diag_ns > 1000000000LL) {
+            last_diag_ns = now;
+            rk_log(RK_LOG_INFO, "still latched; this cycle would be %s (channel %d, latest_k=%llu)", reason_name(r),
+                   channel < 2 ? (int)channel : -1, (unsigned long long)current_k());
+        }
     }
     publish();
 }
 
 /* ---- the 10 ms tick ---- */
 
+/* The vote for frame ke is looked up by k: a channel votes for frame K within microseconds of its pulse, usually before
+ * this 10 ms tick has even noticed K, so a single "latest vote" slot would already hold the vote for K when K-1 is due. */
+static const rk_vote_t *vote_for(int c, uint64_t k)
+{
+    int i = (int)(k % VOTE_HIST);
+    return (B.have_vote[c][i] && B.votes[c][i].k == k) ? &B.votes[c][i] : NULL;
+}
+
 static void evaluate(uint64_t ke)
 {
-    const rk_vote_t *a = &B.votes[0], *b = &B.votes[1];
+    const rk_vote_t *a = vote_for(0, ke), *b = vote_for(1, ke);
     B.last_eval_k = ke;
-    if (!B.have_vote[0] || !B.have_vote[1] || a->k != ke || b->k != ke) {
-        latch(RK_BR_TIMEOUT, (!B.have_vote[0] || a->k != ke) ? 0u : 1u);
+    if (a == NULL || b == NULL) {
+        latch(RK_BR_TIMEOUT, a == NULL ? 0u : 1u);
         return;
     }
     if (a->cmd != b->cmd || a->digest != b->digest) {
@@ -214,8 +230,8 @@ static int brake_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o
             err = EPERM;
             break;
         }
-        B.votes[c] = v;
-        B.have_vote[c] = 1;
+        B.votes[c][v.k % VOTE_HIST] = v;
+        B.have_vote[c][v.k % VOTE_HIST] = 1;
         break;
     }
     default:
