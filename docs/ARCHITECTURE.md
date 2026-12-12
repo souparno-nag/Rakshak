@@ -10,8 +10,8 @@ Allowed: `MsgReceive` on the process's own channel, and the devctl to `braked` (
 | Process | Class | Blocking call in its loop | Elsewhere |
 |---|---|---|---|
 | `inputd` | vital | `MsgReceive` on its own channel (timer pulse every 50 ms) | Startup only: `rk_shm_open_ro` waits (sleeps 50 ms between tries) for `/rakshak_world`; this happens before the loop and is interruptible by SIGTERM. Optional inputs (radio, advice, brake_out, status) are opened with a single non-blocking try once a second |
-| `atp` A and B | vital | not yet written (M3 or later) | |
-| `braked` | vital | not yet written | |
+| `atp` A and B | vital | `MsgReceive` on its own channel; the `devctl` VOTE to braked (vital to vital, client to a higher-priority server) | Startup: `rk_shm_open_ro` and `brake_connect` retry without blocking (a failed connect is retried every 100 ms from the pulse loop) |
+| `braked` | vital | `dispatch_block` (a `MsgReceive` on its own channel) only | Opens the frames object with single non-blocking tries |
 
 `simd` (class simulation) also waits only on its own channel (`MsgReceive`, 10 ms timer pulse) and opens its optional
 inputs with a single non-blocking try once a second.
@@ -64,3 +64,30 @@ frames ring (`common/rk_msgs.h`, `common/rk_seqlock.h`). Names are `RK_SHM_*` in
     because it is a pure function of hashed state. The test run wipes it every 7 frames in one channel and the digests
     stay identical.
 12. **a_est** uses `v_hist[19]` (20 frames back) against the current v_est over 1.000 s; `v_hist[0]` is the previous frame.
+
+## M3b: running the processes, and where the code departs from the brief
+
+Process wiring (`scripts/start_dev.sh <scenario>`): braked (root, 55f, CPU 1) creates the devices; simd and trackd
+(uid 1004); atp A (CPU 2) and B (CPU 3) (uid 1001); inputd (uid 1003). Shared-memory objects are 0644 and owned by their
+single writer; start_dev.sh clears old ones first because a different user cannot reopen them.
+
+Departures from the brief, each found by running on the VM:
+
+1. **inputd needs `PROCMGR_AID_CONNECTION`.** Brief 13.4 starts inputd as plain `-u 1003:1003`, but `MsgSendPulse` to a channel
+   owned by another user returns EPERM without that ability. `start_dev.sh` adds `-A connection,allow,nonroot`; the SLM
+   config in M6 needs the equivalent. (`ConnectAttach` itself succeeds, only the pulse fails.)
+2. **braked keeps a short history of votes per channel (8 deep, indexed by k) and looks the vote for K-1 up by k.** Brief 10.2
+   keeps one "latest vote" per channel, but a channel votes for frame K within microseconds of its pulse, so by the time
+   braked's 10 ms tick sees `latest_k = K` the stored vote is already K and every evaluation of K-1 would be a TIMEOUT. The
+   rule is unchanged: when latest_k moves to K, the votes for K-1 are evaluated.
+3. **latch() only records and counts the first reason of a latched episode.** While already latched, further failures
+   (for example TIMEOUT every frame after a channel died) only reset `agree_count`, so the event ring and counters keep the
+   cause rather than a flood of consequences. braked logs a "still latched" line at most once a second.
+4. **Automatic pilots close the throttle when standing with braked latched.** Otherwise the EB at mission start (throttle
+   open, EB commanded for more than 0.5 s) sets the traction lockout, which then never clears. After a Rakshak intervention
+   while moving, the throttle still stays up, as 11.4 says.
+5. **Priorities.** A pulse sent with priority -1 makes the receiving thread run at the sender's priority while it handles
+   the pulse: atp shows 52f in `pidin` though it was started at 50f.
+6. **slog2 buffer-set names** replace the hyphen with an underscore: `atp-a` is `atp_a` in `slog2info`.
+7. **Statuses can flicker around a limit** (IndS/NoS, OvS/WaS) because tacho noise moves v_est across the limit from frame
+   to frame. The commands (SB, EB) are latched and do not flicker. There is no hysteresis in 9.7.

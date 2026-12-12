@@ -8,7 +8,7 @@ All train, track and brake parameters are illustrative.
 
 ## Status
 
-Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested; the `atp` and `braked` processes come next).
+Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal).
 
 ## Build and run (M0)
 
@@ -37,7 +37,7 @@ make golden       # regenerate host/tests/golden/*.csv from tools/curves_ref.py 
 Runtime files and logs go to `/tmp/rakshak/` on the target (not `/data`, which is small): pid files in `run/`, `<name>.csv` event logs and `summary.csv` in `logs/`. Every process also logs to slog2 under its own name (`slog2info | grep simd`).
 
 ```
-simd [-s scenario] [-T seconds] [-S seed] [-v] [--no-brake-interface] [-h]
+simd [-s scenario | -S file] [-T seconds] [--seed n] [-v] [--no-brake-interface] [-h]
 inputd [-T seconds] [-v] [-h]
 ```
 
@@ -45,12 +45,37 @@ inputd [-T seconds] [-v] [-h]
 |---|---|
 | `simd -s name` | scenario: `normal`, `spad`, `spad_sbfail`, `base`, `campaign`, `radio_loss` (default `normal`) |
 | `simd -T secs` | end the run after this many simulated seconds (default: the scenario's timeout) |
-| `simd -S seed` | tacho noise seed (default: the scenario's), runs repeat exactly for a given seed |
+| `simd --seed n` | tacho noise seed (default: the scenario's), runs repeat exactly for a given seed |
+| `simd -S file` | read the scenario name from the first line of a file (for the SLM config) |
 | `simd --no-brake-interface` | **test only**: ignore `/rakshak_brake_out`, so simd runs before `braked` exists. Without it, a missing or stale `braked` applies the emergency brake (fail-safe) |
 | `inputd -T secs` | exit after this many seconds (default: until SIGTERM) |
 | `-v` | also log to stderr |
 
-`scripts/m2_demo.sh [seconds] [scenario]` runs both on the VM with `on` (inputd on CPU 1 at priority 52 FIFO, simd on CPU 0 at 54 FIFO) and prints the logs. Until the channels exist, `inputd` logs one line per second instead of sending frame pulses.
+`scripts/m2_demo.sh [seconds] [scenario]` runs both on the VM with `on` (inputd on CPU 1 at priority 52 FIFO, simd on CPU 0 at 54 FIFO) and prints the logs. 
+
+### Running Rakshak (M3b)
+
+```sh
+make qnx && make deploy                    # builds everything, copies binaries and scripts to $RAKSHAK_DIR/bin
+ssh root@<ip> /data/rakshak/bin/start_dev.sh spad     # as root on the target; scenario: normal spad spad_sbfail base campaign radio_loss
+ssh root@<ip> /data/rakshak/bin/stop.sh
+scripts/m3b_check.sh run spad              # start, wait for the run to end, print summary, channel A transitions and braked events
+scripts/m3b_check.sh kill-b                # base scenario: kill atp-b mid-run, restart by hand, auto-ACK resync
+scripts/m3b_check.sh perm                  # device permissions as uid 1002
+```
+
+| Process | User | Priority, CPU | Flags |
+|---|---|---|---|
+| `braked` | root, device owned by 1001 | 55f, CPU 1 | `-u uid -g gid -v -h` |
+| `atp -c A` / `-c B` | 1001 | 50f, CPU 2 / 3 | `-c A\|B -v -h` |
+| `inputd` | 1003 (with the CONNECTION ability) | 52f, CPU 1 | `-T secs -v -h` |
+| `simd` | 1004 | 54f, CPU 0 | `-s name \| -S file`, `-T secs`, `--seed n`, `--no-brake-interface`, `-v`, `-h` |
+| `trackd` | 1004 | 30f, CPU 0 | `-s name \| -S file`, `-v`, `-h` |
+| `faultctl` | root | n/a | `init`, `kill <name>`, `status` |
+
+`faultctl kill <name>` reads `/tmp/rakshak/run/<name>.pid` (`braked`, `inputd`, `atp-a`, `atp-b`, `simd`, `trackd`).
+Check the device permissions: `on -u 1002:1002 cat /dev/rakshak/brake` fails with "Permission denied" (EACCES) and
+`cat /dev/rakshak/brake-status` works. See `docs/ARCHITECTURE.md` for where the code departs from the brief.
 
 ### Target directory
 
