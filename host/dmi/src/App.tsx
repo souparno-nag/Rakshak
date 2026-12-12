@@ -7,10 +7,9 @@ import { BrakeBadge, FaultBanner, KSafeBadge, ModeBadge, RadioBadge } from "./co
 import { Buttons } from "./components/Buttons";
 import { CabSignal } from "./components/CabSignal";
 import { ChannelPanel } from "./components/ChannelPanel";
-import { DistanceSpeedGraph } from "./components/DistanceSpeedGraph";
 import { EventLog } from "./components/EventLog";
-import { LineSchematic } from "./components/LineSchematic";
 import { LinkStatus, linkInfo } from "./components/LinkStatus";
+import { ObserverView } from "./components/ObserverView";
 import { PlanningArea } from "./components/PlanningArea";
 import { SpeedDial } from "./components/SpeedDial";
 import { TargetDistance } from "./components/TargetDistance";
@@ -81,10 +80,7 @@ export function App() {
           <span>Observer view · scenario <strong style={{ color: colour.text }}>{hello?.scenario ?? "--"}</strong> · t <strong style={{ color: colour.text }}>{tick ? clock(tick.t) : "--"}</strong> · frame {tick?.k ?? "--"} · front {fmt1(tick?.trainA?.front)} m</span>
           <LinkStatus info={info} />
         </h2>
-        <div>
-          <LineSchematic hello={hello} tick={tick} />
-          <DistanceSpeedGraph hello={hello} tick={tick} curve={curve} history={snap.history} markers={snap.markers} />
-        </div>
+        <ObserverView hello={hello} tick={tick} curve={curve} curveAll={snap.curveAll} history={snap.history} markers={snap.markers} />
         <div className="obs-bottom">
           <ChannelPanel hello={hello} tick={tick} />
           <div className="event-pane">

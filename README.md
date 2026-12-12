@@ -110,6 +110,14 @@ telemd [-p port] [-v] [-h]          bridge: npm run dev | npm run build && npm s
 Colours, type sizes and spacing for the DMI are all in `host/dmi/src/tokens.ts`. The wire protocol is in the brief (8.4) with the
 departures in `docs/ARCHITECTURE.md` (M4).
 
+#### M4 results (VM, 12 Dec 2026; our software only, VM timings are not representative)
+
+| Run | What happened | Result |
+|---|---|---|
+| `scripts/m4_check.sh isolate 25 12` | `spad`; `telemd` killed at sim t = 45 s, started again 12 s later | The train stopped at 2,911.5 m, 88.5 m before S2, no EB, no SPAD (simd summary). The bridge reported `telemd` lost at once and connected again by itself with a new hello; ticks resumed at 20 per second. The browser showed LINK LOST with the data frozen, then recovered |
+| same, with a client that never reads connected during the run | telemd dropped 101 ticks for it, closed it after 5 s of unsent data; the other client kept 20.0 ticks per second | stop at 2,916.3 m, margin 83.7 m, no EB |
+| DMI buttons in MANUAL (`ws` script against the bridge) | notch 6, brake 50 %, ACK (the second press within 100 ms is ignored), SOS, OVERRIDE | the plant followed notch and handle; the cab counters in the world object moved by one per press |
+
 ### Target directory
 
 `RAKSHAK_DIR=/data/rakshak`. On the QEMU VM (checked 12 Dec 2026) `/data` is a writable 63 MB disk partition, so files survive reboots. `/tmp/rakshak` would be lost on reboot; set `RAKSHAK_DIR=/tmp/rakshak` in `.env` only if `/data` is unavailable. Logs and pid files go to `/tmp/rakshak/logs` and `/tmp/rakshak/run` regardless (brief §13.3).

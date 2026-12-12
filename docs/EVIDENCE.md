@@ -27,7 +27,7 @@
 | Pulse priority: `MsgSendPulse(coid, 50, ...)` sets the priority the receiving channel runs at while handling the pulse | `qnx/inputd/main.c:channel_pulse`, `common/rk_params.h:RK_FRAME_PULSE_PRIO` | M3b | `pidin` shows atp at 50f (52f with priority -1) |
 | BSD sockets on QNX 8.0 (`-lsocket`): `socket`, `bind`, `listen`, `accept`, non-blocking `send`/`recv`, `poll` on sockets, `SO_REUSEADDR`, `TCP_NODELAY` | `qnx/telemd/main.c:main`, `listen_on`, `accept_client`, `client_flush` | M4 | One thread serves up to 4 TCP clients; `Makefile` links `-lsocket` |
 | Non-vital process at low priority and its own uid: `on -p 10r -C 0 -u 1002:1002` | `scripts/start_dev.sh`, `qnx/telemd/main.c` | M4 | telemd cannot open `/dev/rakshak/brake` (EACCES, as in M3b); it never sends a message to a vital process |
-| Fault isolation shown end to end: telemd killed during `spad`, the train still stops before S2 | `scripts/m4_check.sh isolate`, `qnx/telemd/main.c` | M4 | Result in the README and `docs/RESULTS.md` when generated |
+| Fault isolation shown end to end: telemd killed during `spad`, the train still stops before S2 | `scripts/m4_check.sh isolate`, `qnx/telemd/main.c` | M4 | Result in the README (M4 results) |
 | Read-only POSIX shared memory of every other process, through the seqlock, re-opened when a writer restarts | `qnx/telemd/main.c:read_sources`, `src_try_open` | M4 | telemd reads, never writes, the vital objects |
 | libcurves on the target for display curves at 2 Hz | `qnx/telemd/main.c:curve_update` | M4 | `rk_target_build`, `rk_permitted_speed_m`, `rk_limits_m` |
 | Resource-manager event ring decoded into event lines | `qnx/telemd/main.c:braked_events` | M4 | START, HELLO, RELEASED and the latch reasons from `/rakshak_brake_out` |

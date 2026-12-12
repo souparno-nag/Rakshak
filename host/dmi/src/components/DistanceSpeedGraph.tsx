@@ -11,7 +11,8 @@ const MARK_COL = { I: colour.statusIndS, W: colour.statusWaS, SB: colour.statusI
 export interface DistanceSpeedGraphProps {
   hello: Hello | null;
   tick: Tick | null;
-  curve: Curve | null;
+  curve: Curve | null;          // the latest samples (forward from the train)
+  curveAll: Curve | null;       // the same target's samples put together, so the curve behind the train stays
   history: TracePoint[];
   markers: Marker[];
 }
@@ -19,7 +20,7 @@ export interface DistanceSpeedGraphProps {
 /* Distance (x) against speed (y): the actual speed trace, the permitted-speed (P) and emergency-brake-intervention (EBI)
  * curves of the active target, the speed limit, and a marker where indication, warning, service brake and emergency brake
  * each fired. The window follows the target when it is within reach, else the train. */
-export function DistanceSpeedGraph({ hello, tick, curve, history, markers }: DistanceSpeedGraphProps) {
+export function DistanceSpeedGraph({ hello, tick, curve, curveAll, history, markers }: DistanceSpeedGraphProps) {
   const pos = tick?.trainA?.front ?? 0;
   const tgt = curve && curve.tgt_kind !== 0 ? curve.tgt_pos : null;
   let hi = pos + SPAN - 500;
@@ -61,8 +62,8 @@ export function DistanceSpeedGraph({ hello, tick, curve, history, markers }: Dis
       <text x={L - 6} y={T - 12} fill={colour.textMuted} fontSize={font.tiny} textAnchor="end">km/h</text>
       <text x={W - R} y={H - 4} fill={colour.textMuted} fontSize={font.tiny} textAnchor="end">position, km</text>
       <path d={mrspLine} fill="none" stroke={colour.mrsp} strokeWidth={2} />
-      {curve && <path d={line(curve.vebi, curve.x)} fill="none" stroke={colour.curveEbi} strokeWidth={2} strokeDasharray="7 4" />}
-      {curve && <path d={line(curve.vperm, curve.x)} fill="none" stroke={colour.curveP} strokeWidth={2.5} />}
+      {curveAll && <path d={line(curveAll.vebi, curveAll.x)} fill="none" stroke={colour.curveEbi} strokeWidth={2} strokeDasharray="7 4" />}
+      {curveAll && <path d={line(curveAll.vperm, curveAll.x)} fill="none" stroke={colour.curveP} strokeWidth={2.5} />}
       {tgt != null && inX(tgt) && (
         <g>
           <line x1={x(tgt)} x2={x(tgt)} y1={T} y2={H - B} stroke={colour.target} strokeWidth={2} strokeDasharray="2 4" />

@@ -14,17 +14,25 @@ export interface Snapshot {
   hello: Hello | null;
   tick: Tick | null;
   curve: Curve | null;             // the latest curve samples (they arrive at 2 Hz, with some ticks)
+  curveAll: Curve | null;          // the samples of the same target put together, so the graph keeps the part behind the train
   events: EventMsg[];
   history: TracePoint[];
   markers: Marker[];
   version: number;
+  // bookkeeping
+  prevEvents: EventMsg[] | null;   // events from before a new hello, merged in if the run continues (telemd restarted), dropped if it is a new run
+  maxEventId: number;
+  uid: number;
+  curveKey: string;
+  curveMap: Map<number, [number, number]>;
 }
 
 export const MAX_EVENTS = 300;
 export const MAX_HISTORY = 20000;
 
 export function emptySnapshot(): Snapshot {
-  return { ws: "connecting", telemdUp: false, lastTickWall: 0, hello: null, tick: null, curve: null, events: [], history: [], markers: [], version: 0 };
+  return { ws: "connecting", telemdUp: false, lastTickWall: 0, hello: null, tick: null, curve: null, curveAll: null, events: [], history: [], markers: [], version: 0,
+    prevEvents: null, maxEventId: 0, uid: 0, curveKey: "", curveMap: new Map() };
 }
 
 const MARKER_OF: Record<string, MarkerKind | undefined> = { "STATUS:IndS": "I", "STATUS:WaS": "W", "CMD:SB": "SB", "CMD:EB": "EB" };
@@ -50,41 +58,78 @@ function addMarker(s: Snapshot, e: EventMsg): void {
   if (p) s.markers.push({ kind, t: e.t, pos: p.pos, v: p.v });
 }
 
+function stamp(s: Snapshot, e: EventMsg): EventMsg {
+  return { ...e, uid: ++s.uid };
+}
+
+/* Accumulate the curve samples of one target: later samples replace earlier ones at the same position. */
+function accumulateCurve(s: Snapshot, c: Curve): void {
+  const key = `${c.tgt_kind}:${c.tgt_pos}:${c.tgt_v}:${c.k_safe}`;
+  if (key !== s.curveKey) {
+    s.curveKey = key;
+    s.curveMap = new Map();
+  }
+  for (let i = 0; i < c.x.length; i++) s.curveMap.set(c.x[i]!, [c.vperm[i]!, c.vebi[i]!]);
+  const xs = [...s.curveMap.keys()].sort((a, b) => a - b);
+  s.curveAll = { ...c, x: xs, vperm: xs.map((x) => s.curveMap.get(x)![0]), vebi: xs.map((x) => s.curveMap.get(x)![1]) };
+}
+
 export function applyMessage(s: Snapshot, m: Incoming, wallMs: number): void {
   switch (m.type) {
     case "link":
       s.telemdUp = m.telemd;
       break;
     case "hello":
-      // telemd's own history of recent events: it replaces ours (a restarted telemd numbers its events from 1 again)
+      // telemd's own history of recent events. A restarted telemd only knows braked's ring, so what we already had is kept
+      // until the next tick shows whether the run continues (merge) or a new run began (drop).
       s.hello = m;
-      s.events = m.events.slice(-MAX_EVENTS);
+      s.prevEvents = s.events.length > 0 ? s.events : null;
+      s.events = m.events.slice(-MAX_EVENTS).map((e) => stamp(s, e));
+      s.maxEventId = m.events.reduce((mx, e) => Math.max(mx, e.id), 0);
       for (const e of s.events) addMarker(s, e);
       break;
     case "history":
-      // the bridge's trace of this run: it is at least as complete as ours, and the markers are re-derived from the events
+      // the bridge's trace of this run: it is at least as complete as ours. Markers we already have stay.
       s.history = m.points.map(([t, pos, v]) => ({ t, pos, v }));
-      s.markers = [];
       for (const e of s.events) addMarker(s, e);
       break;
     case "event":
-      if (!s.events.some((e) => e.id === m.id)) {
-        s.events.push(m);
+      if (m.id > s.maxEventId) {
+        s.maxEventId = m.id;
+        s.events.push(stamp(s, m));
         if (s.events.length > MAX_EVENTS) s.events.splice(0, s.events.length - MAX_EVENTS);
         addMarker(s, m);
       }
       break;
     case "tick": {
       const last = s.tick;
-      if (last && m.t < last.t - 0.5) {            // simulation time went backwards: a new run
+      const newRun = !!last && m.t < last.t - 0.5;        // simulation time went backwards
+      if (newRun) {
         s.history = [];
         s.markers = [];
         s.curve = null;
+        s.curveAll = null;
+        s.curveKey = "";
+        s.curveMap = new Map();
+        s.prevEvents = null;
+      } else if (s.prevEvents) {
+        // the run continues (telemd restarted): the events we had come back, de-duplicated against the new telemd's list
+        const fresh = s.events;
+        const merged = [...fresh];
+        for (const o of s.prevEvents) {
+          if (!fresh.some((h) => h.src === o.src && h.code === o.code && h.detail === o.detail && Math.abs(h.t - o.t) < 1)) merged.push(o);
+        }
+        merged.sort((a, b) => a.t - b.t || (a.uid ?? 0) - (b.uid ?? 0));
+        s.events = merged.slice(-MAX_EVENTS);
+        s.prevEvents = null;
       }
       s.tick = m;
       s.lastTickWall = wallMs;
       s.telemdUp = true;
-      if (m.curve) s.curve = m.curve;
+      if (m.curve) {
+        s.curve = m.curve;
+        accumulateCurve(s, m.curve);
+      }
       if (m.trainA) {
         const h = s.history[s.history.length - 1];
         const p = { t: m.t, pos: m.trainA.front, v: m.trainA.v };

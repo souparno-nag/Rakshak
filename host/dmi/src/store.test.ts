@@ -67,3 +67,47 @@ test("the bridge's history gives a late page its trace and its markers", () => {
   expect(s.history.length).toBe(101);
   expect(s.markers.map((m) => [m.kind, m.pos])).toEqual([["I", 1600], ["SB", 2200]]);
 });
+
+test("after a telemd restart in the same run the earlier events come back; after a new run they do not", () => {
+  const mk = () => {
+    const s = emptySnapshot();
+    applyMessage(s, hello([ev(1, 0, "braked", "START", ""), ev(2, 0, "braked", "HELLO", "A")]), 0);
+    applyMessage(s, ev(3, 30, "atp.A", "STATUS", "IndS"), 0);
+    applyMessage(s, tick(45, 1000, 20), 0);
+    return s;
+  };
+  const same = mk();
+  applyMessage(same, hello([ev(1, 0.01, "braked", "START", ""), ev(2, 0.01, "braked", "HELLO", "A")]), 0);   // telemd restarted: ids from 1 again
+  applyMessage(same, tick(60, 1200, 20), 0);
+  expect(same.events.map((e) => `${e.src}:${e.code}`)).toEqual(["braked:START", "braked:HELLO", "atp.A:STATUS"]);
+  expect(new Set(same.events.map((e) => e.uid)).size).toBe(3);
+  applyMessage(same, ev(3, 61, "braked", "RELEASED", ""), 0);        // a live event after the restart is not mistaken for an old id
+  expect(same.events.length).toBe(4);
+
+  const fresh = mk();
+  applyMessage(fresh, hello([ev(1, 0.0, "braked", "START", "")]), 0);   // everything restarted
+  applyMessage(fresh, tick(0.2, 650, 0), 0);                           // simulation time went backwards
+  expect(fresh.events.map((e) => e.code)).toEqual(["START"]);
+  expect(fresh.history.length).toBe(1);
+});
+
+test("markers survive a telemd restart in the same run", () => {
+  const s = emptySnapshot();
+  for (let i = 0; i < 60; i++) applyMessage(s, tick(i, 1000 + i * 20, 20), 0);
+  applyMessage(s, ev(1, 30, "atp.A", "STATUS", "IndS"), 0);
+  expect(s.markers.length).toBe(1);
+  applyMessage(s, hello([]), 0);
+  applyMessage(s, { type: "history", points: s.history.map((h) => [h.t, h.pos, h.v] as [number, number, number]) }, 0);
+  applyMessage(s, tick(61, 2220, 20), 0);
+  expect(s.markers.length).toBe(1);
+});
+
+test("curve samples of one target accumulate; a new target starts afresh", () => {
+  const s = emptySnapshot();
+  const curve = (x0: number, pos = 3000) => ({ seq: 1, from: "A", tgt_kind: 1, tgt_pos: pos, tgt_v: 0, k_safe: 0.9, x: [x0, x0 + 50, x0 + 100], vperm: [30, 20, 10], vebi: [35, 25, 15] });
+  applyMessage(s, { ...tick(1, 1000, 10), curve: curve(1000) }, 0);
+  applyMessage(s, { ...tick(2, 1100, 10), curve: curve(1050) }, 0);
+  expect(s.curveAll?.x).toEqual([1000, 1050, 1100, 1150]);
+  applyMessage(s, { ...tick(3, 1200, 10), curve: curve(1100, 4000) }, 0);   // another target
+  expect(s.curveAll?.x).toEqual([1100, 1150, 1200]);
+});

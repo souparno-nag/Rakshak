@@ -13,7 +13,7 @@ export function EventLog({ events }: { events: EventMsg[] }) {
         <thead><tr><th>frame k</th><th>time</th><th>source</th><th>event</th></tr></thead>
         <tbody>
           {rows.map((e) => (
-            <tr key={e.id}>
+            <tr key={e.uid ?? e.id}>
               <td className="mono">{e.k}</td>
               <td className="mono">{clock(e.t)}</td>
               <td style={{ color: SRC_COL[e.src] ?? colour.text }}>{e.src}</td>

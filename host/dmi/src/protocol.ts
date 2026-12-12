@@ -67,7 +67,7 @@ export interface Tick {
   curve?: Curve;
 }
 
-export interface EventMsg { type: "event"; id: number; k: number; t: number; src: string; code: string; detail: string }
+export interface EventMsg { type: "event"; id: number; k: number; t: number; src: string; code: string; detail: string; uid?: number }   // uid: the DMI's own key, ids restart when telemd does
 export interface LinkMsg { type: "link"; telemd: boolean; target: string; since_ms: number }
 
 /* The speed trace of the run so far, sent by the bridge to a client that connects mid-run: [t, position m, speed m/s]. */

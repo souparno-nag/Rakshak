@@ -30,15 +30,15 @@ L=/tmp/rakshak/logs
 simt() { tail -1 $L/simd.csv 2>/dev/null | cut -d, -f1; }
 $R/bin/start_dev.sh spad >/dev/null
 n=0; while :; do t=$(simt); case "$t" in ''|t_s) ;; *) [ "${t%.*}" -ge "$KILL_AT" ] && break;; esac; sleep 1; n=$((n+1)); [ $n -gt 300 ] && { echo "sim never reached t=$KILL_AT"; break; }; done
-echo "=== kill telemd at sim t=$(simt): $(tail -1 $L/simd.csv)"
+echo "=== killing telemd (simd.csv is block-buffered, so the sim times printed from it lag by a few seconds; the watcher below has the exact ones)"
 $R/bin/faultctl kill telemd
 sleep 1; pidin -p telemd 2>/dev/null | grep -q telemd && echo "telemd STILL RUNNING" || echo "telemd gone"
-echo "=== wait $DOWN s with telemd down; the train keeps running: $(tail -1 $L/simd.csv)"
+echo "=== telemd down for $DOWN s; simd and the vital processes carry on"
 sleep $DOWN
 on -p 10r -C 0 -u 1002:1002 $R/bin/telemd -p 7400 >$L/telemd2.out 2>&1 &
 sleep 2
 pidin -F "%N %p %u" 2>/dev/null | grep telemd
-echo "=== telemd restarted at sim t=$(simt)"
+echo "=== telemd restarted"
 n=0; while pidin -p simd 2>/dev/null | grep -q simd; do sleep 2; n=$((n+2)); [ $n -gt 400 ] && { echo "TIMEOUT waiting for simd"; break; }; done
 sleep 2
 echo "=== simd summary (the last line is this run): scenario,stop position,EOA at stop,margin,max speed,first I/W/SB/EB,latch counts"
