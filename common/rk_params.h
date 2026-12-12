@@ -70,3 +70,7 @@
 #define RK_SIM_DT_NS         10000000LL   /* simd tick: 10 ms */
 #define RK_SIM_DT_S          0.01
 #define RK_BRAKED_HB_STALE_TICKS 5        /* simd: heartbeat unchanged this long means EB (section 10.3) */
+
+/* Priority of the frame pulses inputd sends: a pulse lifts the receiving thread to its priority while it handles it, so this is
+ * the priority the atp channels run at (brief 7.2: 50 FIFO). With -1 (inherit) they would run at inputd's 52. */
+#define RK_FRAME_PULSE_PRIO  50

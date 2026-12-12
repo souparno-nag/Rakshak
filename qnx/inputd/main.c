@@ -79,7 +79,7 @@ static void channel_pulse(chan_t *c, const char *label, uint64_t k)
     if (c->coid < 0) {
         return;
     }
-    if (MsgSendPulse(c->coid, -1, RK_PULSE_FRAME, (int)(uint32_t)k) == -1) {   /* the channel died: stop until its pid changes */
+    if (MsgSendPulse(c->coid, RK_FRAME_PULSE_PRIO, RK_PULSE_FRAME, (int)(uint32_t)k) == -1) {   /* the channel died: stop until its pid changes */
         rk_log(RK_LOG_WARN, "channel %s: pulse k=%llu failed: %s", label, (unsigned long long)k, strerror(errno));
         c->failed++;
         ConnectDetach(c->coid);

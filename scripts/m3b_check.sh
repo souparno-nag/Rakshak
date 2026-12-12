@@ -12,6 +12,7 @@ ssh -o BatchMode=yes "root@$TARGET" "MODE=$MODE SCEN=$SCEN R=$DIR sh -s" <<'REMO
 L=/tmp/rakshak/logs
 wait_simd() { n=0; while pidin -p simd 2>/dev/null | grep -q simd; do sleep 2; n=$((n+2)); [ $n -gt ${1:-400} ] && { echo "TIMEOUT waiting for simd"; return 1; }; done; sleep 3; }
 show() {
+  echo "=== priorities (pidin)"; pidin -F "%N %p" 2>/dev/null | grep -E "braked|simd|trackd|atp|inputd" | sort | uniq
   echo "=== simd summary (this run)"; tail -1 $L/summary.csv
   echo "=== simd stdout"; cat $L/simd.out
   echo "=== channel A transitions (pid $PA)"; slog2info 2>/dev/null | grep -E "atp_a.$PA" | grep -E "k=[0-9]+ mode" | sed 's/^[A-Za-z]* [0-9]* //' | head -${1:-14}
