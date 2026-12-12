@@ -8,7 +8,7 @@ All train, track and brake parameters are illustrative.
 
 ## Status
 
-Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected).
+Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested; the `atp` and `braked` processes come next).
 
 ## Build and run (M0)
 

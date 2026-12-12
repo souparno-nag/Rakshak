@@ -14,3 +14,4 @@
 | slog2: `slog2_register`, `slog2f`, `slog2info` | `common/rk_log.h:rk_log_init`, `rk_log` | M2 | Buffer set per process, named after it; events checked with `slog2info` |
 | `on -C <cpu> -p <prio>f` (CPU pinning, FIFO priority) | `scripts/m2_demo.sh` | M2 | inputd on CPU 1 at 52f, simd on CPU 0 at 54f (brief 7.2) |
 | `pidin`, `slay`, `/dev/shmem` inspection | `scripts/m2_demo.sh` | M2 | Process and pid-file checks after each run |
+| libatp (portable C11 state machine, no OS calls) built with qcc and run on QNX x86_64 | `libatp/atp.c:rk_atp_step`, `rk_atp_digest` | M3a | `make qnx-test`: 9,356 checks pass on the VM; the digest after a 2,000-frame closed-loop run (`0caddf8e455ed33f`) is identical on the host and on QNX |
