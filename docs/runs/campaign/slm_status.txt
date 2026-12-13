@@ -1,7 +1,8 @@
-braked  /data/rakshak/bin/braked  ACTIVE    INITIALIZED  233197593
-simd    /data/rakshak/bin/simd    ACTIVE    INITIALIZED  222773274
-trackd  /data/rakshak/bin/trackd  ACTIVE    INITIALIZED  222773275
-atp-a   /data/rakshak/bin/atp     ACTIVE    INITIALIZED  224710680
-atp-b   /data/rakshak/bin/atp     ACTIVE    INITIALIZED  226238492
-inputd  /data/rakshak/bin/inputd  ACTIVE    INITIALIZED  232079390
-telemd  /data/rakshak/bin/telemd  ACTIVE    INITIALIZED  222781471
+braked    /data/rakshak/bin/braked    ACTIVE    INITIALIZED  25493529
+simd      /data/rakshak/bin/simd      ACTIVE    INITIALIZED  19542042
+trackd    /data/rakshak/bin/trackd    ACTIVE    INITIALIZED  19542043
+atp-a     /data/rakshak/bin/atp       ACTIVE    INITIALIZED  20566040
+atp-b     /data/rakshak/bin/atp       ACTIVE    INITIALIZED  21819420
+inputd    /data/rakshak/bin/inputd    ACTIVE    INITIALIZED  24846366
+telemd    /data/rakshak/bin/telemd    ACTIVE    INITIALIZED  19558431
+advisord  /data/rakshak/bin/advisord  ACTIVE    INITIALIZED  19558432

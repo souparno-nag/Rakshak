@@ -356,3 +356,17 @@ secure image was built from the two files and is what the regression ran on.
    172.31.1.191; `.env` points there. Bringing the policy to `~/qnxvm` itself means rebuilding that directory with the command above.
 10. **Not used:** `secpol_resmgr_attach` and `mount_point` rules (braked uses plain `resmgr_attach`, whose paths the policy controls with `allow_attach`), custom
     permission classes, `secpollaunch`, named ranges.
+
+**N5 regression on the secure image (`--secpol=secure`, 172.31.1.191), results as they came out** (`docs/RESULTS.md`, `docs/runs/`):
+
+- `spad`: PASS (stop 2,916.3 m, margin 83.7 m; before the policy 2,911.5 m). `rear_end`: PASS (stop 6,223.0 m, the same as in N1). The `secpol` demo: PASS.
+- `rk_launch_compare.sh`: identical priority, policy, uid, gid, runmask and abilities for all 8 processes under `start_dev.sh` and under SLM, same start order.
+- Fault campaign, N=5, under SLM: every injection detected and recovered (40 / 40); stall, corrupt, `kill inputd` and `kill braked` rows PASS with the unchanged rules.
+  **`kill atp-a` is FAIL against the unchanged bound of 0 frames: 4 of 5 latched in the same frame, 1 of 5 after 1 frame** (injection 5: `ticks=1`, the latch came one
+  10 ms `braked` tick after the kill and that tick fell across a 50 ms frame boundary). The earlier pre-policy campaigns (N=10, and the first N=5 run of this image, whose
+  `kill atp-a` row was 0 for all) show `ticks` of 0 or 1 too, so the latency in ms looks unchanged, but I have not shown that the policy does not add to it, and I did not change the bound or re-run until it passed.
+  Owner decision: whether the bound is "same frame" or "within one `braked` tick", and whether to repeat the campaign with N=10 or 20 for a better sample.
+- The first campaign on this image reported `SLM restarts a killed channel: 0 / 10` (M7 FAIL). Cause: `rk_campaign.sh` checked that a restarted process is alive with `kill -0`, which the policy
+  refuses the operator (signal 0 is not in the login type's `signal:` list; `kill -0` on a non-root typed process gives "Operation not permitted"). SLM's own log showed a new pid after every
+  kill. The check now uses `pidin -p <pid>`; the campaign was then repeated in full and the M7 row is PASS (10 / 10). The replaced run is not kept.
+- The campaign table in `docs/RESULTS.md` is now the N=5 run on the secure image; the N=10 table from M6 is in the git history (the `script`-supervised N=10 table is still there).

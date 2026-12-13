@@ -1,2 +1,2 @@
 scenario,end_reason,sim_time_s,stop_pos_m,eoa_m,margin_to_eoa_m,max_speed_kmh,first_I_m,first_W_m,first_SB_m,first_EB_m,spads,latches
-spad,standstill_at_target,165.5,2911.5,3000,88.5,97.2,1994.0,2236.1,2277.7,,0,0
+spad,standstill_at_target,165.7,2916.3,3000,83.7,97.3,1989.9,2234.4,2281.6,,0,0
