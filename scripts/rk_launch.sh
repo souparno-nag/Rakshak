@@ -10,6 +10,17 @@ rk_t() {   # rk_t <type>  ->  "-T <type>" or nothing
     if [ -e /proc/boot/secpol.bin ] && [ "${RK_NO_TYPES:-0}" != 1 ]; then echo "-T $1"; fi
 }
 
+# rk_wait_brake [tries of 0.2 s]: wait until braked has attached /dev/rakshak/brake. It reads the directory and never opens the device:
+# with the security policy only atp_t (and telem_t) may connect to braked, and waitfor, ls and test -e all connect to it.
+rk_wait_brake() {
+    n=0
+    while :; do
+        for f in /dev/rakshak/br*; do [ "$f" = /dev/rakshak/brake ] && return 0; done     # a glob only reads the directory; ls and test -e stat the entry
+        n=$((n+1)); [ $n -gt "${1:-25}" ] && return 1
+        sleep 0.2
+    done
+}
+
 # rk_start <name> [scenario]   names: braked simd trackd atp-a atp-b inputd telemd advisord
 rk_start() {
     case "$1" in

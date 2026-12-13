@@ -7,6 +7,7 @@ R=${RAKSHAK_DIR:-/data/rakshak}; S=${1:-spad}
 case "$S" in -h|--help) echo "usage: start_slm.sh [scenario]   (normal spad spad_sbfail curve_overspeed base campaign radio_loss rear_end adhesion_ai adhesion_ai_sbfail; default spad)"; exit 0;; esac
 D=$(dirname "$0")
 L=/tmp/rakshak/logs
+. "$D/rk_launch.sh"                              # rk_wait_brake
 "$D/stop.sh" >/dev/null 2>&1 || true            # a clean slate: stops an earlier slm first, then the processes
 for f in slm slmctl; do [ -x "$R/bin/$f" ] || { echo "start_slm.sh: $R/bin/$f missing (deploy first; it comes from the SDP)" >&2; exit 1; }; done
 [ -x "$R/bin/braked" ] || { echo "start_slm.sh: $R/bin/braked missing (deploy first)" >&2; exit 1; }
@@ -23,7 +24,7 @@ sed "s#/data/rakshak#$R#g" "$R/config/rakshak-slm.xml" | $KEEP >/tmp/rakshak/slm
 $R/bin/faultctl init                                   # creates /rakshak_fault (all clear)
 $R/bin/slm -p 56 -R "${SLM_RATE:-30/min}" -vv /tmp/rakshak/slm.xml >>$L/slm.out 2>&1 </dev/null &
 waitfor /dev/slm 5 || { echo "start_slm.sh: slm did not come up (see $L/slm.out)" >&2; exit 1; }
-waitfor /dev/rakshak/brake 10 || { echo "start_slm.sh: braked did not come up" >&2; exit 1; }
+rk_wait_brake 50 || { echo "start_slm.sh: braked did not come up" >&2; exit 1; }
 waitfor /dev/shmem/rakshak_world 10 || { echo "start_slm.sh: simd did not create the world" >&2; exit 1; }
 n=0
 while [ ! -f /tmp/rakshak/run/telemd.pid ]; do          # telemd is the last component

@@ -8,6 +8,7 @@ R=${RAKSHAK_DIR:-/data/rakshak}
 L=/tmp/rakshak/logs
 FC=$R/bin/faultctl
 RUN=$1
+. "$(dirname "$0")/rk_launch.sh"      # rk_t: the security types, when the target has a policy
 INJECT_T=45        # simulated seconds: the train is at about 53 km/h, before the first indication on 'base'
 [ -n "$RUN" ] && [ "$RUN" != "-h" ] || { sed -n 2,6p "$0" | sed 's/^# \?//'; exit 2; }
 
@@ -68,10 +69,10 @@ esac
 if [ "$RUN" = perm ]; then   # no run to wait for: check who may open the brake device
     sleep 3
     {
-        echo "--- ls -l /dev/rakshak"; ls -l /dev/rakshak
-        echo "--- as uid 1002: cat /dev/rakshak/brake"; on -u 1002:1002 cat /dev/rakshak/brake 2>&1; echo "exit=$?"
-        echo "--- as uid 1002: cat /dev/rakshak/brake-status"; on -u 1002:1002 cat /dev/rakshak/brake-status 2>&1; echo "exit=$?"
-        echo "--- as uid 1001 (the ATP user): open /dev/rakshak/brake"; on -u 1001:1001 sh -c 'exec 3</dev/rakshak/brake && echo opened' 2>&1; echo "exit=$?"
+        echo "--- ls -l /dev/rakshak"; on $(rk_t telem_t) -u 1002:1002 ls -l /dev/rakshak 2>&1
+        echo "--- as uid 1002: cat /dev/rakshak/brake"; on $(rk_t telem_t) -u 1002:1002 cat /dev/rakshak/brake 2>&1; echo "exit=$?"
+        echo "--- as uid 1002: cat /dev/rakshak/brake-status"; on $(rk_t telem_t) -u 1002:1002 cat /dev/rakshak/brake-status 2>&1; echo "exit=$?"
+        echo "--- as uid 1001 (the ATP user): open /dev/rakshak/brake"; on $(rk_t atp_t) -u 1001:1001 sh -c 'exec 3</dev/rakshak/brake && echo opened' 2>&1; echo "exit=$?"
     } >$L/perm.txt 2>&1
     cat $L/perm.txt
     sleep 1

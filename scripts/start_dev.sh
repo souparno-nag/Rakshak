@@ -13,7 +13,7 @@ rm -f /tmp/rakshak/run/* /tmp/rakshak/logs/*.csv /tmp/rakshak/logs/*.out
 . "$D/rk_launch.sh"
 $R/bin/faultctl init                                   # creates /rakshak_fault (all clear)
 rk_start braked
-waitfor /dev/rakshak/brake 5 || { echo "start_dev.sh: braked did not come up" >&2; exit 1; }
+rk_wait_brake 25 || { echo "start_dev.sh: braked did not come up" >&2; exit 1; }
 rk_start simd "$S"
 rk_start trackd "$S"
 waitfor /dev/shmem/rakshak_world 5 || { echo "start_dev.sh: simd did not create the world" >&2; exit 1; }
