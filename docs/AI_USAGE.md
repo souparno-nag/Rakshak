@@ -7,7 +7,7 @@ This file says which parts of Rakshak were written or checked with AI help, and 
 ## What was AI-assisted
 
 **Tool.** Claude Code (Anthropic's coding agent, in the terminal), working in this repository under the project owner's direction, one
-milestone at a time (M0 to M6), with `docs/PROJECT_BRIEF.md` as the specification. The git history is the record: one or more commits per
+milestone at a time (M0 to M6, then the extension N1), with `docs/PROJECT_BRIEF.md` as the specification. The git history is the record: one or more commits per
 milestone, with the milestone ID in the message.
 
 | Part | Files | AI-assisted | Notes |
@@ -36,7 +36,7 @@ milestone, with the milestone ID in the message.
 AI-written safety logic is only trusted as far as it is checked by something that is not the same AI. These are the checks, with where to look.
 
 1. **Golden vectors from an independent model.** `tools/curves_ref.py` is a separate Python implementation of the braking curves. `make golden` regenerates `host/tests/golden/*.csv` from it; the files are never edited by hand, and the reference is never edited to make a test pass (brief §14). `host/tests/test_curves.c` compares `libcurves` against them (1,133 checks on the host, `make host-test`) and the same test, built with `qcc`, passes on the VM (`make qnx-test`). The agreement required is within 0.5 m (brief §9.11).
-2. **Unit tests of the channel logic.** `host/tests/test_atp.c`: 9,356 checks on the host (approach to red, ceiling overspeed, radio timeout, tacho fault, missed tags, ACK and release, trip and post-trip, resync after a channel restart).
+2. **Unit tests of the channel logic.** `host/tests/test_atp.c`: 14,911 checks on the host (approach to red, ceiling overspeed, radio timeout, tacho fault, missed tags, ACK and release, trip and post-trip, resync after a channel restart, and for N1 the ON_SIGHT rules and the same-direction peer target, written before the code).
 3. **Determinism and digest identity, host versus VM.** In `test_atp` (group 9) two copies of the channel state are stepped on the same 2,000 frames and produce the same digest every frame; one flipped bit makes the digests differ on the next step, and every byte of the logic state is covered by the digest. After frame 2,000 the digest is `0caddf8e455ed33f` on the host, and the same number comes out on the VM (`make host-test` and `make qnx-test`). This is the check that the channels compute the same thing on both machines. The digest identity is on a synthetic closed loop; recording a live run and checking it offline is future work (README, "What's next").
 4. **Closed-loop scenario tests.** `host/tests/test_scenarios.c` runs the plant, the pilot models, one channel and a small model of `braked` on the host. Its stop positions match the VM's (for example `spad`: 2,909.8 m on the host, 2,911.5 m on the VM) and it was used to tune the OBEY pilot.
 5. **Runs on QNX.** Every scenario, isolation run and single-fault run in `docs/RESULTS.md` was run on the VM and judged by `tools/summarize_runs.py` against expectations that are written in the tool, not read from the logs.
@@ -56,6 +56,8 @@ Running on the VM found things that the agent's first version got wrong. They ar
 - `inputd` pulses ran the channels at its own priority 52 instead of 50; seen with `pidin`, fixed by an explicit pulse priority.
 - A note that `slm` was "not in the image" was not the whole story: it is in the SDP and runs on the VM unchanged (M6).
 - With SLM, two rows of the fault campaign (`kill inputd`, `kill braked`) did not latch, because SLM restarted the process in about 2 ms. They were first reported as FAIL under the unchanged rule; the owner then replaced the rule for those two rows (a spec correction), and they are now proved per injection instead. The first version of the `kill inputd` proof compared only the first and last latch counter; a synthetic trace showed that a mid-window latch would slip through, and it now checks every sample.
+
+- N1: the first version of the peer target left the far end-of-line signal as the displayed active target while the train was still far from the train ahead, because both targets allowed the same speed and the first one in the list won. `test_atp` found it (the peer target must be the active one); the tie now goes to the nearest target.
 
 ## What was not independently reviewed
 
