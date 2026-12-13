@@ -289,3 +289,70 @@ each `kill inputd` and `kill braked`): about one line per frame with the frame r
 (`qnx/braked/main.c:main`, P1), so the trace can show it. In RUN, `evaluate()` either applies two agreeing votes or latches (a missing vote is TIMEOUT), so "state RUN, latch counters unchanged,
 `last_eval_k` advancing" proves that no frame was evaluated without both votes. The checks are in `tools/summarize_runs.py` (`prove_inputd`, `prove_braked`).
 
+
+## N5: the security policy (brief 13.6)
+
+**What is enforced.** Every Rakshak process runs with a security type (`on -T <type>` in `scripts/rk_launch.sh`, the `SLM:type` element in
+`config/rakshak-slm.xml`): `braked_t`, `atp_t` (both channels), `input_t`, `sim_t` (`simd` and `trackd`), `telem_t`, `advisor_t`. The policy says:
+only `braked_t` may attach `/dev/rakshak/brake` and `/dev/rakshak/brake-status` (`allow_attach`); only `atp_t` and `telem_t` may connect to
+`braked_t`'s channel; only `input_t` may connect to `atp_t`'s channel (frame pulses); each type has the abilities its process needs and no more
+(`input_t` has `connection`, which replaces the `-A connection,allow,nonroot` of the dev launcher). The effect is checked by the `secpol` run
+(`docs/RESULTS.md`, `docs/runs/secpol/secpol.txt`): the same uid 1001, which owns the device, is refused with EPERM as `sim_t`, `input_t`,
+`advisor_t`, untyped, and as root; as `atp_t` it can open the brake, and the two real channels (type `atp_t`) keep voting.
+
+**Files.** `config/secpol/rakshak.pol` has the Rakshak types and rules (written by hand, language checked against the System Security Guide
+in the SDP: "Security policy language", `secpol_resmgr_attach`, `on`, `secpolcompile`, `mkqnximage --help`). `config/secpol/system.pol` has the
+rules of the rest of the system (slogger2, devb, io-sock, sshd, the operator's login type and so on). `scripts/rk_secpol_build.sh` compiles them
+together (system first: the compiler needs a type declared before a rule uses it) and writes `build/secpol/secpol.pol`, the one file that
+`mkqnximage --policy` takes.
+
+**How the image is built.** The target is an image built with `--secpol=secure`. With that option mkqnximage starts every system service with a type,
+pushes the policy with `secpolpush` first thing in the boot script, and the policy is immutable (`secpol -Q` shows `policy id:e2acf64a (immutable)`).
+
+    source ~/qnx800/qnxsdp-env.sh
+    scripts/rk_secpol_build.sh
+    mkdir ~/qnxvm-n5 && cp -a ~/qnxvm/local ~/qnxvm-n5/ && cd ~/qnxvm-n5          # keeps the pregenerated sshd host keys
+    LC_ALL=C mkqnximage --type=qemu --cpu=4 --ssh-ident=$HOME/.ssh/id_ed25519.pub --sshd-pregen=yes --macaddr=<a new one> \
+        --secpol=secure --policy=$PWD/../Hackathons/Rakshak/build/secpol/secpol.pol --clean
+    # then the same qemu command line as "mkqnximage --run" (4 vCPUs, bridge br0), and update TARGET in .env
+
+**How the policy was made.** (1) An image with `--secpol=open --policy=<the Rakshak part>`: `secpolgenerate` runs, everything not forbidden is allowed
+and is recorded. I ran the normal start-up, `start_dev.sh`, `start_slm.sh`, every `faultctl` injection, `cpuhog` and the restart script. (2) Its
+`/dev/secpolgenerate/policy` became `system.pol`, after taking out what only my own test commands had caused (the operator type connecting to
+`braked_t`, `sim_t` connecting to `braked_t`). (3) The open image was flipped to `option restricted` in `/data/var/secpol/config`, which enforces the
+policy and still logs every denial in `/dev/secpolgenerate/errors`, and the scripts were corrected until a normal start produced no denial. (4) The
+secure image was built from the two files and is what the regression ran on.
+
+**What I learned, and the decisions in it.**
+
+1. **The operator may not connect to braked either, and some of my scripts did.** `waitfor /dev/rakshak/brake`, `ls -l /dev/rakshak`, `test -e` and
+   `cat /dev/rakshak/brake-status` from a root shell all open or stat the device, which connects to `braked_t`'s channel; the policy refuses them
+   (`channel_connect:braked_t` is not an ability of the login type, deliberately). `rk_launch.sh:rk_wait_brake` now reads the directory with a shell
+   glob, `slm` waits for braked's shared memory (`/dev/shmem/rakshak_brake_out`, created just before the device is attached; `atp` retries the brake
+   connection every 100 ms) and the `perm` run does its checks as `telem_t` and `atp_t`. This is the intended result of the policy, not a
+   side effect. `scripts/m3b_check.sh` (M3b) still does these operator reads and is meant for a target without a policy.
+2. **An open-mode (`secpolgenerate`) image does not enforce anything by default.** On it `sim_t` could open the brake and `secpolgenerate` just recorded
+   it. The demonstration is only meaningful on `option restricted` or `--secpol=secure`.
+3. **`telem_t` may connect to `braked_t`, so the policy cannot tell the status path from the brake path.** Both paths are attached on one dispatch
+   handle, so one channel. What stops `telem_t` from voting is the same as before the policy: the device mode (0600, uid 1001, `telemd` is
+   uid 1002) and the vote protocol (an unbound opener's vote latches the EB). The `secpol` run shows the limit: `telem_t` at uid 1001 can open the
+   brake. Splitting the paths over two dispatch handles (two channels, `allow_attach braked_t /dev/rakshak/brake-status braked_status_t`) is a change
+   to the vital `braked`, so I did not make it; owner decision. The `telem_t` to `braked_t` rule is also unused today: `telemd` reads the shared memory, not the device.
+4. **The login type can start the Rakshak types.** `user_root_t` has `settypeid` for all six (the scripts need it), so a root login can start a process as
+   `atp_t` and then connect. The policy stops processes that are not `atp_t`, not the operator. Moving the launch into SLM (`SLM:type`) with a launcher type that has
+   `settypeid` and nothing else would narrow it; I did not.
+5. **`sshd_t` needed `gain_priv:pathspace` by hand,** because the root login type has `pathspace` (it starts `slm`, which attaches `/dev/slm`). The
+   login type can attach `/dev/slm` and no `/dev/rakshak/*` path.
+6. **`sim_t`, `atp_t` and the others cannot reach `/data`** (no connection to the file-system type), so they write only under `/tmp`, as they did. The
+   binaries are loaded by the process manager and need no connection.
+7. **The brief's draft is a start, not a policy.** It compiles (checked), but it has no abilities and no rules for the rest of the system, and the guide says
+   that once a policy is pushed anything it does not allow is denied; I did not push the draft on its own. The ability lists of the Rakshak types came from a
+   learning run (`channel_connect:slogger_t` for logging, `public_channel` and `prot_exec` for `simd`/`advisord`, `connection` for `inputd`).
+8. **mkqnximage 8.0 in a UTF-8 locale builds a policy image that boots in the wrong order.** It names start-up fragments with a `~` (`ifs_start.~30.builtin`) and
+   relies on the C locale sorting `~` last; with `en_US.UTF-8` `startup.sh` ran before `secpolpush`, every `on -T` failed and the disk was not mounted.
+   Build with `LC_ALL=C`.
+9. **Where it runs.** The existing VM (`~/qnxvm`, DHCP now 172.31.1.188) was left running and untouched; a copy of its directory is `~/qnxvm-backup` (copied while the VM
+   was running, so its disk file is crash-consistent at best). The secure image is in `~/qnxvm-n5`, started headless with a different MAC (`run_vm.sh` there), and took
+   172.31.1.191; `.env` points there. Bringing the policy to `~/qnxvm` itself means rebuilding that directory with the command above.
+10. **Not used:** `secpol_resmgr_attach` and `mount_point` rules (braked uses plain `resmgr_attach`, whose paths the policy controls with `allow_attach`), custom
+    permission classes, `secpollaunch`, named ranges.
