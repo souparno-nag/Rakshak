@@ -375,6 +375,39 @@ def exp_perm(r):
             "; ".join(l.strip() for l in (denied.splitlines()[1:3] + atp.splitlines()[1:2]) if l.strip()))
 
 
+def exp_secpol(r):
+    """N5: the same uid 1001 opens /dev/rakshak/brake as different security types (scripts/rk_secpol_demo.sh)."""
+    try:
+        text = open(os.path.join(r.dir, "secpol.txt")).read()
+    except OSError:
+        text = ""
+    sec = text.split("--- ")
+    def part(title):
+        for s in sec:
+            if s.startswith(title):
+                return s
+        return ""
+    def refused(title):
+        return "REFUSED errno=1" in part(title)
+    def opened(title):
+        return ": ok" in part(title)
+    atp = "uid 1001 as atp_t"
+    others = ["uid 1001 as sim_t", "uid 1001 as input_t", "uid 1001 as advisor_t", "uid 1001 without a type", "uid 0 without a type"]
+    after = part("braked afterwards")
+    n_atp = [l for l in after.splitlines() if l.startswith("atp processes running:")]
+    types = part("types of the running processes")
+    checks = [("uid 1001 as atp_t: the brake opens", opened(atp)),
+              ("uid 1001 as sim_t, input_t, advisor_t, untyped, and uid 0 untyped: connect refused by the policy (EPERM)", all(refused(t) for t in others)),
+              ("control: the same sim_t uid 1001 opens /dev/null", opened("uid 1001 as sim_t, control")),
+              ("telem_t uid 1002 reads brake-status; sim_t uid 1002 is refused", opened("uid 1002 as telem_t") and refused("uid 1002 as sim_t")),
+              ("the real channels are typed atp_t (2), braked is braked_t, and braked is still RUN with no channel lost",
+               types.count("atp_t") == 2 and "braked_t" in types and "state=RUN" in after and "chan_lost=0" in after and bool(n_atp) and n_atp[0].endswith(" 2"))]
+    got = [("%s: %s" % (t.replace("uid ", "uid "), "refused" if refused(t) else ("opens" if opened(t) else "?"))) for t in [atp] + others]
+    lim = "telem_t uid 1001 %s (file mode is the only limit, see SAFETY_NOTES)" % ("opens" if opened("uid 1001 as telem_t") else "refused")
+    return ("only atp_t may connect to braked_t's channel for votes: the same uid 1001 is refused as any other type (and as root), the real channels run as atp_t and keep voting",
+            checks, "; ".join(got) + "; " + lim)
+
+
 RUNS = OrderedDict([
     ("normal", ("normal", exp_normal)),
     ("spad", ("spad", exp_spad)),
@@ -396,6 +429,7 @@ RUNS = OrderedDict([
     ("fault_kill_inputd", ("base, kill inputd at t = 45 s", fault_run("INPUT_LOST", BOUND["kill_inputd"], "a killed inputd"))),
     ("fault_kill_braked", ("base, kill braked at t = 45 s", fault_run("PLANT_FAILSAFE", BOUND["kill_braked"], "a killed braked (the plant's fail-safe valve)", True))),
     ("perm", ("device permissions", exp_perm)),
+    ("secpol", ("security policy (N5): who may connect to braked_t", exp_secpol)),
 ])
 
 

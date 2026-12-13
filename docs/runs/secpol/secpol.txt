@@ -1,0 +1,34 @@
+--- policy
+policy id:e2acf64a (immutable)
+--- types of the running processes
+ 2719767 data/rakshak/bin/braked                                                          braked_t         
+ 2740248 data/rakshak/bin/simd                                                            sim_t            
+ 2740249 data/rakshak/bin/trackd                                                          sim_t            
+ 2773018 data/rakshak/bin/atp                                                             atp_t            
+ 2773019 data/rakshak/bin/atp                                                             atp_t            
+ 2773023 data/rakshak/bin/telemd                                                          telem_t          
+ 2777120 data/rakshak/bin/advisord                                                        advisor_t        
+ 2826262 data/rakshak/bin/inputd                                                          input_t          
+--- uid 1001 as atp_t (the type of the real channels): open /dev/rakshak/brake
+probe: uid 1001 open /dev/rakshak/brake (read/write): ok
+--- uid 1001 as sim_t: open /dev/rakshak/brake
+probe: uid 1001 open /dev/rakshak/brake (read/write): REFUSED errno=1 (Operation not permitted)
+--- uid 1001 as input_t: open /dev/rakshak/brake
+probe: uid 1001 open /dev/rakshak/brake (read/write): REFUSED errno=1 (Operation not permitted)
+--- uid 1001 as advisor_t: open /dev/rakshak/brake
+probe: uid 1001 open /dev/rakshak/brake (read/write): REFUSED errno=1 (Operation not permitted)
+--- uid 1001 without a type (the operator's type user_root_t): open /dev/rakshak/brake
+probe: uid 1001 open /dev/rakshak/brake (read/write): REFUSED errno=1 (Operation not permitted)
+--- uid 0 without a type: open /dev/rakshak/brake
+probe: uid 0 open /dev/rakshak/brake (read/write): REFUSED errno=1 (Operation not permitted)
+--- uid 1001 as sim_t, control: open /dev/null
+probe: uid 1001 open /dev/null (read/write): ok
+--- uid 1002 as telem_t: read /dev/rakshak/brake-status
+probe: uid 1002 open /dev/rakshak/brake-status (read): ok
+--- uid 1002 as sim_t: read /dev/rakshak/brake-status
+probe: uid 1002 open /dev/rakshak/brake-status (read): REFUSED errno=1 (Operation not permitted)
+--- uid 1001 as telem_t: open /dev/rakshak/brake (the policy lets telem_t connect to braked_t, one channel serves both paths; the file mode is the only limit)
+probe: uid 1001 open /dev/rakshak/brake (read/write): ok
+--- braked afterwards (the real channels still vote, nothing latched)
+state=RUN applied=NONE reason=- k=139 mismatch=0 timeout=0 chan_lost=0 input_lost=0
+atp processes running: 2

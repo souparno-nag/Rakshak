@@ -2,7 +2,7 @@
 # One named run on the target (run as root): start the system, do what the run says at the stated simulated time, wait for
 # simd to finish, and collect the logs into /tmp/rakshak/logs/<run>/.  usage: rk_run.sh <run>
 # Runs: normal spad spad_sbfail curve_overspeed radio_loss rear_end adhesion_ai_off adhesion_ai_on adhesion_ai_sbfail_off adhesion_ai_sbfail_on | iso_telemd_kill iso_hog49 iso_hog51 |
-#       fault_kill_atp_a fault_kill_atp_b fault_stall_atp_a fault_corrupt_a fault_kill_inputd fault_kill_braked | perm
+#       fault_kill_atp_a fault_kill_atp_b fault_stall_atp_a fault_corrupt_a fault_kill_inputd fault_kill_braked | perm secpol
 # Expectations are judged afterwards by tools/summarize_runs.py; this script only injects and collects.
 R=${RAKSHAK_DIR:-/data/rakshak}
 L=/tmp/rakshak/logs
@@ -45,6 +45,7 @@ fault_corrupt_a)   SCEN=base; DESC="corrupt channel A's state at t=$INJECT_T s" 
 fault_kill_inputd) SCEN=base; DESC="kill inputd at t=$INJECT_T s, restarted by the script" ;;
 fault_kill_braked) SCEN=base; DESC="kill braked at t=$INJECT_T s, restarted by the script" ;;
 perm)               SCEN=spad; DESC="device permissions as uid 1002" ;;
+secpol)             SCEN=spad; DESC="security policy: who may connect to braked_t (N5)" ;;
 *) echo "rk_run: unknown run '$RUN'" >&2; exit 2 ;;
 esac
 
@@ -76,17 +77,23 @@ if [ "$RUN" = perm ]; then   # no run to wait for: check who may open the brake 
     } >$L/perm.txt 2>&1
     cat $L/perm.txt
     sleep 1
+elif [ "$RUN" = secpol ]; then   # no run to wait for: who may open the brake device, by security type
+    sleep 5
+    sh $R/bin/rk_secpol_demo.sh >$L/secpol.txt 2>&1
+    cat $L/secpol.txt
+    sleep 1
 else
     wait_end
 fi
 D=$L/$RUN
 rm -rf "$D"; mkdir -p "$D"
-[ "$RUN" != perm ] && { head -1 $L/summary.csv; tail -1 $L/summary.csv; } >"$D/summary.csv"
+[ "$RUN" != perm ] && [ "$RUN" != secpol ] && { head -1 $L/summary.csv; tail -1 $L/summary.csv; } >"$D/summary.csv"
 for f in $L/*.csv $L/*.out; do
     case "$f" in */summary.csv) ;; *) [ -f "$f" ] && cp "$f" "$D/" ;; esac
 done
 slog2info 2>/dev/null | grep -E "braked|atp_|inputd|simd|trackd|telemd|faultctl|cpuhog" | sed 's/^[A-Za-z]* [0-9]* //' | awk -v s="$START_HMS" '$1 >= s' >"$D/slog2.txt"
 [ "$RUN" = perm ] && cp $L/perm.txt "$D/"
+[ "$RUN" = secpol ] && cp $L/secpol.txt "$D/"
 $FC status >"$D/braked_status.txt" 2>&1
 { echo "run=$RUN"; echo "scenario=$SCEN"; echo "description=$DESC"; } >"$D/run.meta"
 [ -f "$D/summary.csv" ] && tail -1 "$D/summary.csv"

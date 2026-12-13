@@ -1,0 +1,3 @@
+run=secpol
+scenario=spad
+description=security policy: who may connect to braked_t (N5)

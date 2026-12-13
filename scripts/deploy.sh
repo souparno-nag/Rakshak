@@ -25,9 +25,9 @@ scp -q $OPTS "$ROOT"/build/qnx-x86_64/* "$USER_@$IP:$DIR/bin/.incoming/"
 ssh $OPTS "$USER_@$IP" "cd $DIR/bin/.incoming && for f in *; do mv -f \$f ../\$f; done"
 # Launch scripts run on the target next to the binaries.
 # shellcheck disable=SC2086
-scp -q $OPTS "$ROOT"/scripts/start_dev.sh "$ROOT"/scripts/start_slm.sh "$ROOT"/scripts/rk_launch_compare.sh "$ROOT"/scripts/stop.sh "$ROOT"/scripts/restart.sh "$ROOT"/scripts/rk_launch.sh "$ROOT"/scripts/rk_run.sh "$ROOT"/scripts/rk_campaign.sh "$USER_@$IP:$DIR/bin/.incoming/"
+scp -q $OPTS "$ROOT"/scripts/start_dev.sh "$ROOT"/scripts/start_slm.sh "$ROOT"/scripts/rk_launch_compare.sh "$ROOT"/scripts/stop.sh "$ROOT"/scripts/restart.sh "$ROOT"/scripts/rk_launch.sh "$ROOT"/scripts/rk_run.sh "$ROOT"/scripts/rk_campaign.sh "$ROOT"/scripts/rk_secpol_demo.sh "$USER_@$IP:$DIR/bin/.incoming/"
 # shellcheck disable=SC2086
-ssh $OPTS "$USER_@$IP" "cd $DIR/bin/.incoming && for f in start_dev.sh start_slm.sh rk_launch_compare.sh stop.sh restart.sh rk_launch.sh rk_run.sh rk_campaign.sh; do mv -f \$f ../\$f; done"
+ssh $OPTS "$USER_@$IP" "cd $DIR/bin/.incoming && for f in start_dev.sh start_slm.sh rk_launch_compare.sh stop.sh restart.sh rk_launch.sh rk_run.sh rk_campaign.sh rk_secpol_demo.sh; do mv -f \$f ../\$f; done"
 # SLM (brief 13.5): the config, and slm and slmctl from the SDP, which the VM image does not include (their libraries are already in the image).
 # shellcheck disable=SC2086
 scp -q $OPTS "$ROOT"/config/rakshak-slm.xml "$USER_@$IP:$DIR/config/"
