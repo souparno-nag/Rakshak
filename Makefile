@@ -73,16 +73,17 @@ $(BUILD)/cpuhog: $(PROC_DEPS)
 
 # ---- tests ----
 # All tests run on the host (host-test) and, built with qcc, on the VM (qnx-test).
-TESTS        := test_curves test_common test_plant test_atp test_scenarios
+TESTS        := test_curves test_common test_plant test_atp test_scenarios test_advisor
 COMMON_SRC   := common/rk_crc32.c common/rk_shm.c common/rk_track_line1.c common/rk_scenarios.c
 PLANT_SRC    := qnx/simd/plant.c qnx/simd/pilot.c
-TEST_INC     := $(INC) -Iqnx/simd -Ilibatp
+TEST_INC     := $(INC) -Iqnx/simd -Ilibatp -Iqnx/advisord
 SRC_test_curves := host/tests/test_curves.c libcurves/curves.c
 SRC_test_common := host/tests/test_common.c $(COMMON_SRC)
 SRC_test_plant  := host/tests/test_plant.c $(PLANT_SRC) libcurves/curves.c $(COMMON_SRC)
 SRC_test_atp    := host/tests/test_atp.c libatp/atp.c libcurves/curves.c qnx/simd/plant.c $(COMMON_SRC)
+SRC_test_advisor := host/tests/test_advisor.c libcurves/curves.c
 SRC_test_scenarios := host/tests/test_scenarios.c libatp/atp.c libcurves/curves.c $(PLANT_SRC) $(COMMON_SRC)
-TEST_DEPS    := $(wildcard common/*.h common/*.c libcurves/*.[ch] libatp/*.[ch] qnx/simd/*.[ch] host/tests/*.c host/tests/*.h)
+TEST_DEPS    := $(wildcard common/*.h common/*.c libcurves/*.[ch] libatp/*.[ch] qnx/simd/*.[ch] qnx/advisord/*.h host/tests/*.c host/tests/*.h)
 
 host-test: $(addprefix $(HBUILD)/,$(TESTS))
 	$(HBUILD)/test_curves $(GOLDEN)
@@ -90,6 +91,8 @@ host-test: $(addprefix $(HBUILD)/,$(TESTS))
 	$(HBUILD)/test_plant
 	$(HBUILD)/test_atp
 	$(HBUILD)/test_scenarios
+	$(HBUILD)/test_advisor
+	python3 -I tools/train_advisor.py --check
 
 $(HBUILD)/test_%: $(TEST_DEPS)
 	@mkdir -p $(HBUILD)
@@ -103,6 +106,7 @@ qnx-test: $(addprefix $(QTEST)/,$(TESTS))
 	scripts/run_remote.sh tests/test_plant
 	scripts/run_remote.sh tests/test_atp
 	scripts/run_remote.sh tests/test_scenarios
+	scripts/run_remote.sh tests/test_advisor
 
 $(QTEST)/test_%: $(TEST_DEPS)
 	@mkdir -p $(QTEST)

@@ -57,7 +57,24 @@ void rk_plant_step(rk_plant_t *p, const rk_plant_in_t *in, double dt, rk_grad_fn
     p->eb_eff = ramp(p->eb_eff, in->rak_cmd == RK_CMD_EB ? 1.0 : 0.0, RK_T_BE, dt);
     double a_sb = in->sb_fail ? 0.0 : p->sb_eff * RK_A_SB;
     double a_eb = p->eb_eff * rk_a_eb(v);
-    double a_brake = (a_sb > a_eb ? a_sb : a_eb) * in->f_adh;
+    double a_demand = a_sb > a_eb ? a_sb : a_eb;
+    double a_brake = a_demand * in->f_adh;
+    /* wheel slide (N2): the demand is more than the rail gives. One event when it starts, one more per RK_SLIDE_PERIOD_S while it lasts. */
+    if (a_demand > RK_ADH_LIMIT_MPS2 * in->f_adh && v > 0.0) {
+        if (!p->sliding) {
+            p->sliding = 1;
+            p->slide_t_s = 0.0;
+            p->slide_events++;
+        } else {
+            double t0 = p->slide_t_s;
+            p->slide_t_s += dt;
+            if ((long)(p->slide_t_s / RK_SLIDE_PERIOD_S) > (long)(t0 / RK_SLIDE_PERIOD_S)) {
+                p->slide_events++;
+            }
+        }
+    } else {
+        p->sliding = 0;
+    }
 
     double res = in->no_resistance ? 0.0 : RK_RES_C0 + RK_RES_C1 * v + RK_RES_C2 * v * v;
     double g = (grad != NULL) ? grad(grad_ctx, p->front_m) : 0.0;

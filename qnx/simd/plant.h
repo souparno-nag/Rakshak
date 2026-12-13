@@ -1,5 +1,6 @@
 /* Train A physics (brief section 11.2). Pure and portable: no OS calls, no I/O, no globals. SI units. */
 #pragma once
+#include <stdint.h>
 #include "curves.h"   /* rk_grad_fn */
 #include "rk_params.h"
 
@@ -12,6 +13,9 @@ typedef struct {
     int    notch;        /* notch actually applied this step (after lockout) */
     int    lockout;      /* traction lockout: stays on until the throttle returns to notch 0 */
     double cmd_time_s;   /* how long a Rakshak SB/EB has been active */
+    int    sliding;      /* N2: the braking demand is above what the adhesion allows (RK_ADH_LIMIT_MPS2 * f_adh) */
+    uint32_t slide_events; /* N2: wheel-slide events so far: one when a slide starts, one more for every second it lasts */
+    double slide_t_s;    /* how long the current slide has lasted */
 } rk_plant_t;
 
 typedef struct {

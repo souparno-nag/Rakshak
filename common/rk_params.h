@@ -62,6 +62,10 @@
 #define RK_RES_C0            0.006        /* running resistance per unit mass: c0 + c1 v + c2 v^2 (m/s^2, v in m/s) */
 #define RK_RES_C1            0.0002
 #define RK_RES_C2            0.000045
+/* Adhesion (N2). The dry rail supports the strongest emergency brake band; a braking demand above RK_ADH_LIMIT_MPS2 * f_adh is a wheel slide.
+ * The actual deceleration is still scaled by f_adh (brief 11.2); the slide events are what the advisor can observe. Illustrative values. */
+#define RK_ADH_LIMIT_MPS2    0.95         /* m/s^2: the dry-rail limit, equal to the 0.95 band of A_EB */
+#define RK_SLIDE_PERIOD_S    1.0          /* a slide that lasts counts one more event per second (wheel-slide protection cycles) */
 #define RK_TRACTION_CUT_S    0.5          /* traction cut this long after a Rakshak SB or EB */
 #define RK_BRAKE_RELEASE_S   2.0
 #define RK_TACHO_A_BIAS      1.005        /* tacho A reads +0.5% high */

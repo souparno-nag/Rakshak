@@ -945,6 +945,114 @@ static void test15_peers(void)
     S0.os_sig = 2;
 }
 
+/* ---------------------------------------------------------------------------------------------------------- */
+/* N2: the advisor can only tighten (brief 4.2 N2, P7, 9.2). Whatever the advice process publishes, the channel's K_safe is in [0.5, 0.9],
+ * stale advice is ignored, and every supervision limit is at least as early as it is without advice. */
+
+typedef struct { double k, ebi, sbi, w, p, i, vperm; unsigned cmd; } adv_view_t;
+
+/* One channel cycle in a fixed situation (100 km/h, 1,400 m before a red S2, last tag 1,000 m) with the advice given. age_s is how long ago
+ * the advice was first seen (negative: from the future). */
+static adv_view_t advice_view(double advice, double age_s, int with_advice)
+{
+    tw_init(&W, 1, 1600.0, 100.0 * KMH);
+    W.bias_a = 1.0;
+    W.bias_b = 0.995;
+    W.aspect[1] = RK_ASPECT_RED;
+    boot_fs(&W, &S0);
+    if (with_advice) {
+        W.k_advice = advice;
+        W.advice_t_ns = (int64_t)(W.k + 1) * RK_T_CYCLE_NS - (int64_t)(age_s * 1e9);   /* the frame to come is k + 1 */
+    }
+    cyc(&W, &S0);
+    adv_view_t a = { V.k_safe_used, D.lim_ebi_m, D.lim_sbi_m, D.lim_w_m, D.lim_p_m, D.lim_i_m, V.v_perm_mps, V.cmd };
+    return a;
+}
+
+static void test16_tighten_only(void)
+{
+    printf("16. N2 K_safe advice can only tighten: [0.5, 0.9], stale advice ignored, every limit at least as early\n");
+    const double adv[] = { NAN, -INFINITY, -1e300, -1.0, -0.0, 0.0, 1e-300, 0.1, 0.4999, 0.5, 0.5001, 0.6, 0.7, 0.8, 0.8999, 0.9, 0.9001, 1.0, 1.5, 100.0, 1e300, INFINITY };
+    const double age[] = { -10.0, -0.05, 0.0, 0.05, 2.0, 4.95, 5.0, 5.05, 60.0, 1e5 };
+    adv_view_t base = advice_view(0.0, 0.0, 0);
+    CHECK(base.k == 0.9, "no advice: K_safe is 0.9 (%.3f)", base.k);
+    int bad_range = 0, bad_raise = 0, bad_stale = 0, bad_early = 0, bad_exact = 0, n = 0;
+    for (unsigned i = 0; i < sizeof adv / sizeof adv[0]; i++) {
+        for (unsigned j = 0; j < sizeof age / sizeof age[0]; j++) {
+            adv_view_t v = advice_view(adv[i], age[j], 1);
+            int fresh = age[j] >= 0.0 && age[j] <= RK_T_ADVICE_MAX_AGE;     /* the channel's rule: not from the future, at most 5 s old */
+            int usable = fresh && adv[i] > 0.0;                              /* NaN, 0 and negative are "no advice" */
+            double want = !usable ? 0.9 : (adv[i] < 0.5 ? 0.5 : (adv[i] > 0.9 ? 0.9 : adv[i]));
+            n++;
+            if (!(v.k >= 0.5 && v.k <= 0.9)) { bad_range++; printf("    K %.17g out of range for advice %g age %g\n", v.k, adv[i], age[j]); }
+            if (v.k > 0.9) { bad_raise++; }
+            if (!fresh && v.k != 0.9) { bad_stale++; printf("    stale advice %g (age %g s) changed K to %.3f\n", adv[i], age[j], v.k); }
+            if (v.k != want) { bad_exact++; printf("    advice %g age %g: K %.17g, wanted %.17g\n", adv[i], age[j], v.k, want); }
+            /* limits (positions, metres before the EOA at 3,000 m): never later than without advice */
+            if (v.ebi > base.ebi + 1e-9 || v.sbi > base.sbi + 1e-9 || v.w > base.w + 1e-9 || v.p > base.p + 1e-9 || v.i > base.i + 1e-9
+                || v.vperm > base.vperm + 1e-9) {
+                bad_early++;
+                printf("    advice %g age %g: a limit is later than without advice (EBI %.1f vs %.1f)\n", adv[i], age[j], v.ebi, base.ebi);
+            }
+        }
+    }
+    CHECK(n == 22 * 10, "swept %d (advice, age) pairs", n);
+    CHECK(bad_range == 0, "K_safe is always within [0.5, 0.9] (%d violations)", bad_range);
+    CHECK(bad_raise == 0, "advice can never raise K_safe above 0.9, not even 1.5, 1e300 or +infinity (%d violations)", bad_raise);
+    CHECK(bad_stale == 0, "advice older than 5 s, or from the future, is ignored (%d violations)", bad_stale);
+    CHECK(bad_exact == 0, "K_safe is exactly clamp(advice, 0.5, 0.9) when usable, else 0.9 (%d violations)", bad_exact);
+    CHECK(bad_early == 0, "EBI, SBI, W, P, I and the permitted speed are never later than without advice (%d violations)", bad_early);
+
+    /* it does tighten: K 0.7 puts EBI 186 m earlier at 100 km/h than 0.9 (brief 9.11 gives 900 against 714 before the EOA at 110 km/h) */
+    adv_view_t k7 = advice_view(0.7, 0.0, 1);
+    CHECK(k7.k == 0.7 && k7.ebi < base.ebi - 100.0, "advice 0.7 moves the EBI earlier (%.1f against %.1f m)", k7.ebi, base.ebi);
+    adv_view_t k5 = advice_view(0.5, 0.0, 1);
+    CHECK(k5.ebi < k7.ebi, "advice 0.5 moves it earlier still (%.1f m)", k5.ebi);
+    CHECK(k7.sbi <= base.sbi && k7.w <= base.w, "the SB and warning limits move earlier too, never later (SBI %.1f against %.1f m)", k7.sbi, base.sbi);
+    printf("    at 100 km/h, K 0.9 -> 0.7: EBI %.1f -> %.1f m, SBI %.1f -> %.1f m, W %.1f -> %.1f m (positions; the EOA is at 3,000 m)\n", base.ebi, k7.ebi, base.sbi, k7.sbi, base.w, k7.w);
+
+    /* the clamp is on the frame, so a corrupted advice value is also caught: a flipped bit in the advice with the CRC resealed */
+    tw_init(&W, 1, 1600.0, 100.0 * KMH);
+    W.bias_a = 1.0;
+    W.aspect[1] = RK_ASPECT_RED;
+    boot_fs(&W, &S0);
+    int ok_all = 1;
+    for (int bit = 0; bit < 64; bit++) {
+        W.k_advice = 0.7;
+        uint64_t u;
+        memcpy(&u, &W.k_advice, sizeof u);
+        u ^= 1ull << bit;
+        memcpy(&W.k_advice, &u, sizeof u);
+        W.advice_t_ns = (int64_t)(W.k + 1) * RK_T_CYCLE_NS;
+        cyc(&W, &S0);
+        ok_all = ok_all && V.k_safe_used >= 0.5 && V.k_safe_used <= 0.9;
+    }
+    CHECK(ok_all, "any single flipped bit in the advice still gives K_safe in [0.5, 0.9]");
+
+    printf("    two channels with the same advice stay identical; the digest covers K through k_safe_used\n");
+    tw_init(&W, 1, 1600.0, 100.0 * KMH);
+    W.bias_a = 1.0;
+    W.aspect[1] = RK_ASPECT_RED;
+    W.closed_loop = 1;
+    boot_both(&W);
+    rk_vote_t v1;
+    rk_atp_dbg_t d1;
+    int same = 1;
+    for (int i = 0; i < 600; i++) {
+        if (i == 100) { W.k_advice = 0.72; W.advice_t_ns = (int64_t)(W.k + 1) * RK_T_CYCLE_NS; }
+        if (i == 300) { W.k_advice = 0.0; }   /* advisor gone: the advice is no longer renewed */
+        tw_next_frame(&W, &F);
+        rk_atp_step(&S0, &F, DB, &V, &D);
+        rk_atp_step(&S1, &F, DB, &v1, &d1);
+        same = same && rk_atp_digest(&S0, &V) == rk_atp_digest(&S1, &v1) && memcmp(&V, &v1, sizeof V) == 0;
+        tw_apply_vote(&W, &V);
+        if (i == 99) { CHECK(V.k_safe_used == 0.9, "before the advice: K 0.9"); }
+        if (i == 150) { CHECK(V.k_safe_used == 0.72, "with fresh advice: K 0.72 (%.3f)", V.k_safe_used); }
+        if (i == 299) { CHECK(V.k_safe_used == 0.9, "advice not renewed for 5 s: back to 0.9 (%.3f)", V.k_safe_used); }
+    }
+    CHECK(same, "identical votes and digests in the two channels while the advice appears and goes away");
+}
+
 int main(void)
 {
     DB = rk_l1_trackdb();
@@ -963,6 +1071,7 @@ int main(void)
     test13_advice();
     test14_on_sight();
     test15_peers();
+    test16_tighten_only();
     printf("%d checks, %d failures\n%s\n", g_checks, g_fail, g_fail == 0 ? "PASS" : "FAIL");
     return g_fail == 0 ? 0 : 1;
 }

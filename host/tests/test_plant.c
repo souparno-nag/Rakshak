@@ -116,6 +116,50 @@ int main(void)
         expect(fabs(rk_pilot_target(&pi) - 107.0 * RK_KMH) < 1e-9, "limit rises once the rear has cleared");
     }
 
+    /* N2: wheel-slide events. The adhesion limit is RK_ADH_LIMIT_MPS2 (the strongest EB band, 0.95) times f_adh. Braking demand above it
+     * is a slide: one event when it starts and one more for every second it lasts (wheel-slide protection cycles). The actual
+     * deceleration is still scaled by f_adh (brief 11.2). Dry rail never slides. */
+    printf("wheel-slide events (N2)\n");
+    {
+        struct { const char *what; double v0; int cmd; double f; int want_events; } c[] = {
+            { "dry, EB from 110", 110, RK_CMD_EB, 1.0, 0 },
+            { "dry, SB from 110", 110, RK_CMD_SB, 1.0, 0 },
+            { "f_adh 0.75, SB from 110 (0.60 is below 0.71)", 110, RK_CMD_SB, 0.75, 0 },
+            { "f_adh 0.75, EB from 110 (0.75 and more is above 0.71)", 110, RK_CMD_EB, 0.75, 1 },
+            { "f_adh 0.50, SB from 110 (0.60 is above 0.475)", 110, RK_CMD_SB, 0.50, 1 },
+        };
+        for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+            rk_plant_t p;
+            rk_plant_init(&p, 0.0);
+            p.v_mps = c[i].v0 * RK_KMH;
+            rk_plant_in_t in = { 0, 0.0, c[i].cmd, c[i].f, 0, 1 };
+            for (int n = 0; n < 100000 && p.v_mps > 0.0; n++) {
+                rk_plant_step(&p, &in, RK_SIM_DT_S, NULL, NULL);
+            }
+            char msg[160];
+            snprintf(msg, sizeof msg, "%s: %u slide events", c[i].what, (unsigned)p.slide_events);
+            printf("  %s\n", msg);
+            expect(c[i].want_events == 0 ? p.slide_events == 0 : p.slide_events >= (unsigned)c[i].want_events, msg);
+        }
+        /* several events in a long slide, and none again once the demand is gone */
+        rk_plant_t p;
+        rk_plant_init(&p, 0.0);
+        p.v_mps = 110.0 * RK_KMH;
+        rk_plant_in_t in = { 0, 0.0, RK_CMD_EB, 0.75, 0, 1 };
+        for (int n = 0; n < 100000 && p.v_mps > 0.0; n++) {
+            rk_plant_step(&p, &in, RK_SIM_DT_S, NULL, NULL);
+        }
+        expect(p.slide_events >= 8, "an EB stop on f_adh 0.75 slides for many seconds: several events (one per second)");
+        unsigned before = p.slide_events;
+        in.rak_cmd = RK_CMD_NONE;
+        for (int n = 0; n < 500; n++) {
+            rk_plant_step(&p, &in, RK_SIM_DT_S, NULL, NULL);
+        }
+        expect(p.slide_events == before && !p.sliding, "no events once braking has stopped");
+        /* an event does not change the physics: the same train, the same stop */
+        expect(stop_distance(110, RK_CMD_EB, 1, 0.75) > 598.0 / 0.80, "the stop is still longer on low adhesion");
+    }
+
     printf("%d checks, %d failures\n%s\n", g_checks, g_fail, g_fail == 0 ? "PASS" : "FAIL");
     return g_fail == 0 ? 0 : 1;
 }
