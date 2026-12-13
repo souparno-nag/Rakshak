@@ -1,14 +1,70 @@
-# Rakshak security policy (N5, brief 13.6). Language checked against the QNX 8.0 System Security Guide
-# ("Security policy language"); compile on the host:  secpolcompile -o secpol.bin config/secpol/rakshak.pol
-type braked_t;
-type atp_t;
-type input_t;
-type sim_t;
-type telem_t;
-type advisor_t;
+# Rakshak security policy, part 1 of 2: the Rakshak types (N5, brief 13.6).
+# Language checked against the QNX 8.0 System Security Guide ("Security policy language", secpol_resmgr_attach, on -T, secpolcompile),
+# not written from memory. part 2 (system.pol) holds the rules for the rest of the system. They are compiled together:
+#   secpolcompile -o secpol.bin config/secpol/rakshak.pol config/secpol/system.pol      (scripts/rk_secpol_build.sh)
+# Every process of Rakshak is started with its type: "on -T <type>" (scripts/rk_launch.sh) or the SLM type element (config/rakshak-slm.xml).
 
+type braked_t;      # the 2oo2 voter, the only process that owns the brake interface
+type atp_t;         # the two supervision channels, A and B
+type input_t;       # inputd: frames and frame pulses
+type sim_t;         # simd and trackd: plant, pilot, signals, radio
+type telem_t;       # telemd: DMI telemetry (non-vital)
+type advisor_t;     # advisord: adhesion advisor (non-vital)
+
+# 1. Who may provide the brake interface. Once a policy is in force no one else can attach these two paths,
+#    so no other process can stand in for braked (a "fake brake" that would always say "released").
 allow_attach braked_t /dev/rakshak/brake;
 allow_attach braked_t /dev/rakshak/brake-status;
-allow atp_t   braked_t : channel connect;   # only the ATP channels vote
-allow telem_t braked_t : channel connect;   # status reads
-allow input_t atp_t    : channel connect;   # frame pulses
+
+# 2. Who may connect to whom. The default is "nobody": a process may connect only to channels of type "default" and to the channels below.
+allow atp_t   braked_t : channel connect;   # only the ATP channels vote (open + devctl HELLO/VOTE on /dev/rakshak/brake)
+allow telem_t braked_t : channel connect;   # status reads. The same channel serves /dev/rakshak/brake-status and /dev/rakshak/brake,
+                                            # so what limits telem_t to the status path is the file mode: brake is 0600 uid 1001,
+                                            # telemd is uid 1002. (A separate channel per path needs a second dispatch in braked.)
+allow input_t atp_t    : channel connect;   # frame pulses (ConnectAttach + MsgSendPulse to the channel A and B)
+
+# 3. Abilities. What each type needs and nothing else, from the learning run on the open image (secpolgenerate) and checked by the
+#    runs on the secure image. "nonroot": the process runs as uid 1001..1004 (a type grants abilities to root only, unless it says so).
+#    channel_connect:slogger_t is the connection to slogger2 (rk_log, slog2).
+allow braked_t self:ability {
+    channel_connect:slogger_t
+};
+allow atp_t self:ability {
+    nonroot
+    channel_connect:slogger_t
+};
+allow input_t self:ability {
+    nonroot
+    connection                       # MsgSendPulse to a channel of another uid (brief 12); was on -A connection,allow,nonroot
+    channel_connect:slogger_t
+};
+allow sim_t self:ability {
+    nonroot
+    prot_exec
+    map_fixed
+    public_channel
+    channel_connect:slogger_t
+};
+allow telem_t self:ability {
+    nonroot
+    channel_connect:slogger_t,io_sock_t   # io-sock: the DMI TCP port
+    network/jailroot
+};
+allow advisor_t self:ability {
+    nonroot
+    prot_exec
+    map_fixed
+    public_channel
+    channel_connect:slogger_t
+};
+
+# 4. Who may start them: the operator's login (user_root_t, from scripts/start_dev.sh and start_slm.sh, which also starts slm).
+#    The operator can start a process as one of the types (on -T), but being root does not give a process the right to connect to
+#    braked_t: user_root_t has no channel_connect rule for it, so "cat /dev/rakshak/brake-status" from a root shell is refused too.
+#    gain_priv lists what the operator's processes gain by taking these types (the compiler requires it).
+allow user_root_t self:ability {
+    settypeid:braked_t,atp_t,input_t,sim_t,telem_t,advisor_t
+};
+allow user_root_t self:ability {
+    gain_priv:connection,channel_connect
+};
