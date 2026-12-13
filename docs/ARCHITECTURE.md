@@ -361,7 +361,7 @@ secure image was built from the two files and is what the regression ran on.
 
 - `spad`: PASS (stop 2,916.3 m, margin 83.7 m; before the policy 2,911.5 m). `rear_end`: PASS (stop 6,223.0 m, the same as in N1). The `secpol` demo: PASS.
 - `rk_launch_compare.sh`: identical priority, policy, uid, gid, runmask and abilities for all 8 processes under `start_dev.sh` and under SLM, same start order.
-- Fault campaign, N=5, under SLM: every injection detected and recovered (40 / 40); stall, corrupt, `kill inputd` and `kill braked` rows PASS with the unchanged rules.
+- Fault campaign, N=5, under SLM: all 40 injections were released again (40 / 40) and all 15 kills were restarted by SLM; the 25 injections that latch (kill atp-a/b, stall, corrupt) all latched; `kill inputd` and `kill braked` were restarted before any latch (masked, judged by the owner's M6 rule: PASS). Stall, corrupt, `kill atp-b`, `kill inputd` and `kill braked` rows PASS with the unchanged rules.
   **`kill atp-a` is FAIL against the unchanged bound of 0 frames: 4 of 5 latched in the same frame, 1 of 5 after 1 frame** (injection 5: `ticks=1`, the latch came one
   10 ms `braked` tick after the kill and that tick fell across a 50 ms frame boundary). The earlier pre-policy campaigns (N=10, and the first N=5 run of this image, whose
   `kill atp-a` row was 0 for all) show `ticks` of 0 or 1 too, so the latency in ms looks unchanged, but I have not shown that the policy does not add to it, and I did not change the bound or re-run until it passed.
