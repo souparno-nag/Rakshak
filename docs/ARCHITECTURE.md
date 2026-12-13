@@ -13,6 +13,9 @@ Allowed: `MsgReceive` on the process's own channel, and the devctl to `braked` (
 | `atp` A and B | vital | `MsgReceive` on its own channel; the `devctl` VOTE to braked (vital to vital, client to a higher-priority server) | Startup: `rk_shm_open_ro` and `brake_connect` retry without blocking (a failed connect is retried every 100 ms from the pulse loop) |
 | `braked` | vital | `dispatch_block` (a `MsgReceive` on its own channel) only | Opens the frames object with single non-blocking tries |
 
+`advisord` (N2, non-vital) is not in this table because no vital process ever waits on it. Its own loop blocks only in `MsgReceive` on its
+own channel (a 100 ms timer pulse; it publishes once per simulated second); it never sends a message to anyone.
+
 `simd` (class simulation) also waits only on its own channel (`MsgReceive`, 10 ms timer pulse) and opens its optional
 inputs with a single non-blocking try once a second.
 
@@ -26,6 +29,11 @@ frames ring (`common/rk_msgs.h`, `common/rk_seqlock.h`). Names are `RK_SHM_*` in
 - With no brake interface (`braked` missing or its heartbeat stale), `simd` commands EB at once; the EB effort builds
   up over T_BE = 3.5 s and traction is cut 0.5 s after the command, so a train that is waiting at a notch creeps
   roughly 0.2 m/s before it is held.
+- Low adhesion (N2). `f_adh` scales the true SB and EB deceleration (brief 11.2). The demand is the stronger of the two brakes before that
+  scaling; it is a wheel slide when it is above `RK_ADH_LIMIT_MPS2 * f_adh` (0.95 m/s^2 times f_adh: the dry rail supports the strongest EB band).
+  The plant counts one slide event when a slide starts and one more for every second it lasts (wheel-slide protection cycles), and `simd`
+  publishes the count in the world's `slide` field. With f_adh 0.75 the SB (0.6) does not slide and the EB does, so slide events appear once
+  the EB is used. The slide events change nothing in the physics.
 - Pilot models need channel A's status for v_perm. Until `atp` exists, OBEY falls back to the speed limits only and
   cannot stop at signals; INATTENTIVE never uses it.
 
@@ -207,6 +215,32 @@ frame K when frame K+1 appears, and a fault injected during frame k_inj first af
 set the bound to 2 frames (100 ms), counted from the frame current at the injection, and the brief (1, 4.1 M3, 7.5) and `tools/summarize_runs.py` say so.
 
 **Target shell.** The VM's `sh` does not support `|` inside `${var%%pattern}` (it returns an empty string); the scripts use `:` as the field delimiter.
+
+## N2: the adhesion advisor
+
+`qnx/advisord` is the second non-vital process after `telemd` (8 RR, CPU 0, uid 1002). Once per simulated second it reads `/rakshak_world`
+(rain flag, train A's position, wheel-slide events, brake efforts), computes three features and publishes `k = 0.9 - 0.2 p` in
+`/rakshak_advice` with a sequence number and the model's `p`. `inputd` copies it into the frame; `libatp` takes
+`k_used = clamp(advice, 0.5, 0.9)` when the advice is fresh (first seen at most 5 s ago) and positive, and 0.9 otherwise. The advisor can
+therefore only make the braking curves more cautious, and a dead advisor means 0.9 after 5 s. `test_atp` group 16 sweeps 22 advice values
+(NaN, both infinities, negatives, values above 0.9, single flipped bits) against 10 ages and shows K_safe stays in [0.5, 0.9], stale
+or future-dated advice is ignored, and EBI, SBI, W, P, I and the permitted speed are never later than without advice.
+
+- **The model.** A logistic regression on synthetic data (brief 6, rule 10), trained by `tools/train_advisor.py` in pure Python (a seeded
+  generator, Newton's method; no numpy or scikit-learn) and written to `qnx/advisord/coeffs.h`, with four reference vectors that
+  `host/tests/test_advisor.c` checks the C code against. `make host-test` also runs `train_advisor.py --check`, which fails if the committed
+  header is not what the script writes. Only the generator is committed, never a dataset.
+- **Features.** Rain (0 or 1); wheel-slide events per km over the last 2 km travelled (at least a 0.5 km denominator, capped at 10); mean brake
+  demand over the last 60 s as a fraction of the dry limit. The pure code is `qnx/advisord/advisor.h`, shared by `advisord` and the tests.
+- **Weights constrained to be non-negative.** The unconstrained fit gives the demand a negative weight (in the synthetic world a train
+  that brakes hard without sliding is probably on dry rail), which would make K rise when a train on wet rail starts braking. The trainer
+  therefore drops a feature whose weight would be negative and refits; the shipped model uses rain and slide events only (demand weight 0).
+  Both fits and their held-out accuracy are written in the header of `coeffs.h`.
+- **The advisor reads the world's truth** (rain flag, position, slide events, brake efforts), as `trackd` does. It stands in for what a
+  real unit would get from its own sensors, and it is non-vital, so nothing in the vital path depends on it being right.
+- **A restart goes on counting.** `advisord` reads the last `seq` from the shared object, so `inputd` sees every message as new.
+- **Display.** `telemd` adds `p` to the advisor object and, while the channel uses a K below 0.9, a second EBI curve at K 0.9
+  (`vebi_ref`); the DMI shows the badge and draws the reference as a dotted line, so the EBI is seen moving earlier.
 
 ## M6: launching under SLM
 

@@ -29,7 +29,7 @@ milestone, with the milestone ID in the message.
 - The visual design of the DMI.
 - The choice to publish only our own software's results, and nothing about QNX performance (brief §2.3, §6).
 
-**Not in this build:** the brief's optional "AI advisor" (N2, a small learned model on synthetic data) was not built. Rakshak contains no learned model: every braking decision comes from deterministic code (`libcurves`, `libatp`) that is a pure function of its input frame.
+**The one learned model (N2).** The adhesion advisor (`qnx/advisord`) is a small logistic regression trained on synthetic data by `tools/train_advisor.py`; no real data is used. It is non-vital and advisory only: the channels clamp what it publishes to K_safe in [0.5, 0.9] and ignore it when it is stale, so it can only make braking more cautious (`test_atp` group 16). Every other braking decision comes from deterministic code (`libcurves`, `libatp`) that is a pure function of its input frame.
 
 ## How it was verified
 

@@ -59,7 +59,7 @@ class Run:
         self.s = s[-1] if s else {}
         self.braked = rows(os.path.join(self.dir, "braked.csv"))
         self.faults = rows(os.path.join(self.dir, "faults.csv"))
-        self.simd = rows(os.path.join(self.dir, "simd.csv"))
+        self.simd = rows(os.path.join(self.dir, "simd.csv")) or rows(os.path.join(self.dir, "simd-1hz.csv"))
         self.latches = [r for r in self.braked if r.get("event") == "LATCH"]
         self.releases = [r for r in self.braked if r.get("event") == "RELEASED"]
 
@@ -129,10 +129,10 @@ class Run:
     def atp(self):
         """Channel A's per-frame log (atp-a.csv): mode, command, reason bits and v_est in km/h."""
         out = []
-        for x in rows(os.path.join(self.dir, "atp-a.csv")):
+        for x in rows(os.path.join(self.dir, "atp-a.csv")) or rows(os.path.join(self.dir, "atp-a-changes.csv")):   # N2 runs keep only the rows where something changes
             try:
                 out.append({"k": int(x["k"]), "mode": int(x["mode"]), "cmd": int(x["cmd"]), "reasons": int(x["reasons"], 16),
-                            "v": float(x["v_est_kmh"]), "pos": float(x["pos_est_m"])})
+                            "v": float(x["v_est_kmh"]), "pos": float(x["pos_est_m"]), "ksafe": num(x.get("k_safe"))})
             except (KeyError, ValueError, TypeError):
                 continue
         return out
@@ -255,6 +255,59 @@ def exp_rear_end(r):
              "-" if gap is None else "%.1f" % gap, r.positions_text()))
 
 
+# ---- N2: the adhesion advisor, run with advisord stopped and running (brief 4.2 N2, 11.5 adhesion_ai) ----
+# The model (tools/curves_ref.py, 110 km/h, f_adh 0.75): K 0.9 stops 24 m past the signal, K 0.7 stops 46 m short; with the service brake
+# failed 67 m past against 120 m short. The brief expects the "off" run to stop past S2 and the "on" run before it. The "off" runs are only
+# recorded here: whatever they do is reported, none of their checks depends on an overrun happening. Only the "on" runs have to stop before S2.
+MODEL_REF = {"adhesion_ai": ("+24", "-46"), "adhesion_ai_sbfail": ("+67", "-120")}
+
+
+def adh_facts(r):
+    a = r.atp()
+    ks = [x["ksafe"] for x in a if x.get("ksafe") is not None]
+    sb = next((x for x in a if x["cmd"] == 1), None)
+    adv = rows(os.path.join(r.dir, "advisord.csv"))
+    slides = None
+    if r.simd:
+        slides = num(r.simd[-1].get("slides"))
+    return {"kmin": min(ks) if ks else None, "kmax": max(ks) if ks else None, "k_at_sb": sb["ksafe"] if sb else None,
+            "n_adv": len(adv), "p_last": num(adv[-1]["p"]) if adv else None, "slides": slides}
+
+
+def over_eoa(r):
+    return None if r.margin is None else -r.margin   # positive: past the EOA
+
+
+def exp_adhesion(variant, sibling):
+    on = variant.endswith("_on")
+    def f(r):
+        b = adh_facts(r)
+        o = over_eoa(r)
+        sib = Run(os.path.dirname(r.dir), sibling)
+        sbf = adh_facts(sib) if sib.present else None
+        checks = [("ended at standstill", r.end == "standstill_at_target"), ("wheel slides happened (the plant slid)", (b["slides"] or 0) > 0), ("no SPAD", r.spads == 0)]
+        sbfail = "sbfail" in variant
+        if on:
+            checks += [("advisord published advice", b["n_adv"] > 5),
+                       ("the advisor lowered K_safe, within [0.5, 0.9]", b["kmin"] is not None and 0.5 <= b["kmin"] < 0.9 and b["kmax"] <= 0.9),
+                       ("stopped before S2 (3,000 m)", r.margin is not None and r.margin > 0)]
+            if sib.present and sbf:
+                checks += [("stop not later than without the advisor", o is not None and over_eoa(sib) is not None and o <= over_eoa(sib) + 0.5),
+                           ("first SB not later than without the advisor", r.first("SB") is not None and sib.first("SB") is not None and r.first("SB") <= sib.first("SB") + 0.5)]
+            exp = "advisor running: K_safe %s 0.9 on rain; stops before S2%s" % ("below", " (service brake failed)" if sbfail else "")
+        else:
+            checks += [("advisord not running: no advice", b["n_adv"] == 0), ("K_safe stayed 0.9", b["kmin"] == 0.9 and b["kmax"] == 0.9)]
+            exp = "advisor stopped: K_safe 0.9; the model expects a stop %s m past S2 (recorded, not asserted)" % MODEL_REF["adhesion_ai_sbfail" if sbfail else "adhesion_ai"][0]
+        txt = "%s; K used %s to %s (at the first SB %s); slides %s%s; %s" % (
+            r.stop_text(), "-" if b["kmin"] is None else "%.2f" % b["kmin"], "-" if b["kmax"] is None else "%.2f" % b["kmax"],
+            "-" if b["k_at_sb"] is None else "%.2f" % b["k_at_sb"], "-" if b["slides"] is None else "%d" % b["slides"],
+            "" if b["p_last"] is None else ", last p %.2f" % b["p_last"], r.positions_text())
+        if not on and o is not None:
+            txt += "; **the brief's expected overrun %s**" % ("did NOT happen: the stop is %.1f m short of S2" % -o if o < 0 else "happened: %.1f m past S2" % o)
+        return exp, checks, txt
+    return f
+
+
 def exp_iso_telemd(r):
     killed = any(x.get("fault") == "kill" and x.get("arg") == "telemd" for x in r.faults)
     return ("telemd killed at t = 20 s: the train still stops before S2, no EB",
@@ -329,6 +382,10 @@ RUNS = OrderedDict([
     ("curve_overspeed", ("curve_overspeed", exp_curve)),
     ("radio_loss", ("radio_loss", exp_radio)),
     ("rear_end", ("rear_end (N1)", exp_rear_end)),
+    ("adhesion_ai_off", ("adhesion_ai (f_adh 0.75, rain), advisord stopped", exp_adhesion("ai_off", "adhesion_ai_on"))),
+    ("adhesion_ai_on", ("adhesion_ai (f_adh 0.75, rain), advisord running", exp_adhesion("ai_on", "adhesion_ai_off"))),
+    ("adhesion_ai_sbfail_off", ("adhesion_ai_sbfail (service brake failed), advisord stopped", exp_adhesion("sbfail_off", "adhesion_ai_sbfail_on"))),
+    ("adhesion_ai_sbfail_on", ("adhesion_ai_sbfail (service brake failed), advisord running", exp_adhesion("sbfail_on", "adhesion_ai_sbfail_off"))),
     ("iso_telemd_kill", ("spad, telemd killed at t = 20 s", exp_iso_telemd)),
     ("iso_hog49", ("spad, cpuhog -p 49 -C 2,3 for 20 s", exp_iso_hog49)),
     ("iso_hog51", ("base, cpuhog -p 51 -C 2 for 5 s", exp_iso_hog51)),
@@ -632,7 +689,33 @@ def main():
     w("| ID | What | Result | Evidence |")
     w("|---|---|---|---|")
     w("| N1 | Rear-end protection with a failed signal (`rear_end`) | %s | run `rear_end` below |" % res("rear_end"))
+    n2 = all_pass("adhesion_ai_on", "adhesion_ai_off", "adhesion_ai_sbfail_on", "adhesion_ai_sbfail_off")
+    w("| N2 | AI adhesion advisor (`adhesion_ai`): advisor stopped against running; the channels clamp its K_safe to [0.5, 0.9] | %s | runs `adhesion_ai_*` and the A/B table below; the clamp is proved by `test_atp` group 16 |" % n2)
     w("")
+
+    ab = [(n, results[n]) for n in ("adhesion_ai_off", "adhesion_ai_on", "adhesion_ai_sbfail_off", "adhesion_ai_sbfail_on")]
+    if any(v[4] != "NOT RUN" for _, v in ab):
+        w("## Adhesion A/B (N2)\n")
+        w("Scenario `adhesion_ai`: the `spad` approach to a red S2 (3,000 m) on slippery rail (adhesion factor 0.75 on the true brakes, rain), the inattentive pilot, run once with `advisord` "
+          "not running and once with it running. The `sbfail` variant also has the service brake failed. The advisor is a logistic regression on synthetic data; the channels clamp its "
+          "K_safe to [0.5, 0.9] and ignore it when it is older than 5 s. \"Stop vs EOA\": negative = short of the signal, positive = past it (the supervised location, SvL, is at +50 m). "
+          "Nothing was tuned to make the \"off\" runs overrun; they are reported as they came out.\n")
+        w("| Variant | Advisor | Stop vs EOA (m) | K_safe used (min to max; at the first SB) | First I / W / SB / EB (m) | Wheel-slide events | Last p | Result |")
+        w("|---|---|---|---|---|---|---|---|")
+        for n, (desc, exp, checks, obs, v) in ab:
+            if v == "NOT RUN":
+                w("| `%s` | | | | | | | NOT RUN |" % n)
+                continue
+            r = Run(a.runs_dir, n)
+            fa = adh_facts(r)
+            o = over_eoa(r)
+            w("| %s | %s | %s | %s to %s; %s | %s | %s | %s | %s |" % ("service brake works" if "sbfail" not in n else "service brake failed", "running" if n.endswith("_on") else "stopped",
+              "-" if o is None else "%+.1f" % o, "-" if fa["kmin"] is None else "%.2f" % fa["kmin"], "-" if fa["kmax"] is None else "%.2f" % fa["kmax"],
+              "-" if fa["k_at_sb"] is None else "%.2f" % fa["k_at_sb"], r.positions_text().replace("I ", "").replace("/ W ", "/ ").replace("/ SB ", "/ ").replace("/ EB ", "/ "),
+              "-" if fa["slides"] is None else "%d" % fa["slides"], "-" if fa["p_last"] is None else "%.2f" % fa["p_last"], "**%s**" % v))
+        w("")
+        w("For comparison, the reference model of `tools/curves_ref.py` (110 km/h on the flat, f_adh 0.75) gives: service brake works, K 0.9: %s m, K 0.7: %s m; service brake failed, K 0.9: %s m, K 0.7: %s m "
+          "(brief 9.11). The simulated `adhesion_ai` train does not reach 110 km/h before S2 (about 97 km/h), so its numbers differ.\n" % (MODEL_REF["adhesion_ai"][0], MODEL_REF["adhesion_ai"][1], MODEL_REF["adhesion_ai_sbfail"][0], MODEL_REF["adhesion_ai_sbfail"][1]))
 
     w("## Runs\n")
     w("| Run | Setup | Expected | Observed | Result |")
