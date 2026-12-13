@@ -8,7 +8,7 @@ All train, track and brake parameters are illustrative.
 
 ## Status
 
-Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal), M4 (`telemd`, the Node bridge and the browser DMI with the observer view), M5 (fault injection with `faultctl` and `cpuhog`, the scenario and campaign scripts, `docs/RESULTS.md`), M6 (SLM: `config/rakshak-slm.xml`, `scripts/start_slm.sh`, the fault campaign under SLM; the evidence documents), N1 (rear-end protection: OVERRIDE gives ON_SIGHT, a same-direction train ahead is a peer target; scenario `rear_end`), N2 (the adhesion advisor: a small logistic regression on synthetic data in `qnx/advisord`, tighten-only; scenario `adhesion_ai`, run with the advisor stopped and running), N7 (`codelab/`: a standalone codelab on a fail-safe 2-out-of-2 voter with QNX pulses and a resource manager, in the format of github.com/qnx/codelabs; to be submitted as a pull request there).
+Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal), M4 (`telemd`, the Node bridge and the browser DMI with the observer view), M5 (fault injection with `faultctl` and `cpuhog`, the scenario and campaign scripts, `docs/RESULTS.md`), M6 (SLM: `config/rakshak-slm.xml`, `scripts/start_slm.sh`, the fault campaign under SLM; the evidence documents), N1 (rear-end protection: OVERRIDE gives ON_SIGHT, a same-direction train ahead is a peer target; scenario `rear_end`), N2 (the adhesion advisor: a small logistic regression on synthetic data in `qnx/advisord`, tighten-only; scenario `adhesion_ai`, run with the advisor stopped and running), N5 (a security policy: a type per process, only `atp_t` may connect to `braked`'s channel; `config/secpol/`, run `secpol`), N7 (`codelab/`: a standalone codelab on a fail-safe 2-out-of-2 voter with QNX pulses and a resource manager, in the format of github.com/qnx/codelabs; to be submitted as a pull request there).
 
 ## Requirements, build, demo and tests
 
@@ -51,6 +51,8 @@ Break something while it runs (as root on the target; `faultctl -h` lists the re
 ```
 
 `scripts/start_dev.sh [scenario]` starts the same processes without SLM and `scripts/restart.sh` starts a killed one by hand; it is the fallback launch path.
+
+**Security policy (N5).** On a target built with `--secpol=secure` and the policy in `config/secpol/` (how: `docs/ARCHITECTURE.md`, N5) both launch paths start every process with its type (`on -T`, or the `SLM:type` element); `scripts/rk_secpol_build.sh` compiles the policy on the host, `scripts/run_scenarios.sh secpol` runs the demo: the same uid 1001 opens `/dev/rakshak/brake` as `atp_t` and is refused as any other type. Without a policy on the target the launchers leave the types out, so everything still runs on an image without one. With the policy, an operator shell cannot open or `stat` `/dev/rakshak/brake*` (`cat /dev/rakshak/brake-status` fails with "Operation not permitted"): read the status as `on -T telem_t -u 1002:1002 cat /dev/rakshak/brake-status`, or use the DMI.
 
 The adhesion advisor (N2) runs as `advisord` in both launch paths. To see what it changes, run the slippery-rail SPAD without it (`NO_ADVISOR=1 scripts/start_dev.sh adhesion_ai`, K_safe stays 0.9) and with it (`scripts/start_dev.sh adhesion_ai`, or `start_slm.sh`); in the DMI the advisor badge shows K in use, the model's p and the age of its advice, and the observer graph draws the EBI at the lowered K with the EBI at 0.9 dotted. `faultctl kill advisord` shows the fallback: after 5 without advice the channels are back at 0.9.
 
@@ -95,7 +97,7 @@ All results in this repository are about our own software, in frames, counts and
 Not built yet (brief §4.2 and §15):
 
 - Recording a live run (`inputd -r`, the channels' votes) and replaying it through libatp on the host (`host/replay`) to check every digest offline. The digest identity between host and VM is checked today on a synthetic closed loop in `test_atp`.
-- N3 head-on, N4 degraded odometry as scenarios, N5 secpol (a type per process), N6 SOS.
+- N3 head-on, N4 degraded odometry as scenarios, N6 SOS.
 
 ## Documents
 
