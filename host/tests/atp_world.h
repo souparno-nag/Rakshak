@@ -34,6 +34,7 @@ typedef struct {
     int64_t radio_rx_t_ns;
     int    aspect[RK_L1_N_SIG];  /* RK_ASPECT_* as the radio reports them */
     rk_tsr_t tsr[RK_MAX_TSR];
+    rk_peer_t peer[RK_MAX_PEER]; /* as trackd's radio message carries them (N1, N3) */
     /* cab */
     uint32_t ack_seq, override_seq;
     /* braked (mini model of brake section 10.2 for one channel) */
@@ -136,6 +137,7 @@ static inline void tw_next_frame(tw_t *w, rk_frame_t *f)
         f->sig[i].aspect = w->aspect[i];
     }
     memcpy(f->tsr, w->tsr, sizeof f->tsr);
+    memcpy(f->peer, w->peer, sizeof f->peer);
     f->ack_seq = w->ack_seq;
     f->override_seq = w->override_seq;
     f->brake_state = w->brake_state;

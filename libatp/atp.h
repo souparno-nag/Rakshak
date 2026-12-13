@@ -14,7 +14,7 @@
 #include "rk_trackdb.h"
 
 #define RK_ATP_MAX_SPEED_TGT 5     /* nearest speed-decrease targets supervised */
-#define RK_ATP_MAX_TGT       8     /* 1 EOA + 2 peers (stubbed for now) + 5 speed */
+#define RK_ATP_MAX_TGT       8     /* 1 EOA + 2 peers + 5 speed */
 #define RK_ATP_CACHE         8
 
 /* Derived data only: a cache of curves keyed by (kind, position, v_target, k_safe). Excluded from the digest because

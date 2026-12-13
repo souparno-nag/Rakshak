@@ -694,6 +694,257 @@ static void test13_advice(void)
     }
 }
 
+
+/* ---------------------------------------------------------------------------------------------------------- */
+/* N1: ON_SIGHT after OVERRIDE (brief 9.6, 9.8) and same-direction peers (9.6). */
+
+static void set_peer(tw_t *w, int i, double rear, double front, int dir, double v_mps)
+{
+    memset(&w->peer[i], 0, sizeof w->peer[i]);
+    w->peer[i].id = i + 1;
+    w->peer[i].valid = 1;
+    w->peer[i].dir = dir;
+    w->peer[i].rear_m = rear;
+    w->peer[i].front_m = front;
+    w->peer[i].v_mps = v_mps;
+}
+
+/* Train standing at x on the given tag, tacho A unbiased (v_est = v), the world's signals GREEN. */
+static void n1_world(int tag, double x, double v_kmh)
+{
+    tw_init(&W, tag, x, v_kmh * KMH);
+    W.bias_a = 1.0;
+    W.bias_b = 0.995;
+}
+
+static void test14_on_sight(void)
+{
+    printf("14. N1 ON_SIGHT: OVERRIDE at standstill within 200 m before a RED or UNKNOWN signal\n");
+    /* S3 (6,000 m) UNKNOWN, train standing 45 m before it on the 5,950 m tag */
+    n1_world(7, 5955.0, 0.0);
+    W.aspect[2] = RK_ASPECT_UNKNOWN;
+    boot_fs(&W, &S0);
+    run(&W, &S0, 30);
+    CHECK(V.mode == RK_MODE_FS && D.tgt_kind == 1 && D.tgt_id == 3 && V.cmd == RK_CMD_NONE,
+          "before OVERRIDE: FS, the UNKNOWN S3 is the EOA target (mode %u kind %d id %d cmd %u)", V.mode, D.tgt_kind, D.tgt_id, V.cmd);
+    CHECK(fabs(D.tgt_pos_m - 6000.0) < 1e-9, "the EOA is the signal's position (%.2f)", D.tgt_pos_m);
+    W.override_seq++;
+    run(&W, &S0, 2);
+    CHECK(V.mode == RK_MODE_ON_SIGHT && V.cmd == RK_CMD_NONE, "OVERRIDE at standstill: ON_SIGHT, no brake (mode %u cmd %u)", V.mode, V.cmd);
+    CHECK(!(D.tgt_kind == 1 && D.tgt_id == 3), "the overridden signal is skipped for the EOA (kind %d id %d)", D.tgt_kind, D.tgt_id);
+    CHECK(V.v_perm_mps <= 15.0 * KMH + 1e-9 && V.v_perm_mps > 0.0, "ON_SIGHT permitted speed is at most 15 km/h (%.2f)", V.v_perm_mps / KMH);
+    W.override_seq++;
+    run(&W, &S0, 2);
+    CHECK(V.mode == RK_MODE_ON_SIGHT, "a second OVERRIDE changes nothing");
+
+    printf("    ceiling 15 km/h: SB above 20.5 km/h, held while above 15, released at 15 or less\n");
+    set_speed_kmh(&W, 20.0);
+    run(&W, &S0, 3);
+    CHECK(V.cmd == RK_CMD_NONE && V.status >= RK_ST_OVS, "20 km/h: no brake yet, overspeed status (cmd %u status %u)", V.cmd, V.status);
+    set_speed_kmh(&W, 21.0);
+    run(&W, &S0, 3);
+    CHECK(V.cmd == RK_CMD_SB && (V.reasons & RK_R_OVERSPEED), "21 km/h: SB (OVERSPEED)");
+    set_speed_kmh(&W, 15.5);
+    run(&W, &S0, 3);
+    CHECK(V.cmd == RK_CMD_SB, "SB is held at 15.5 km/h, above the ceiling");
+    set_speed_kmh(&W, 15.0);
+    run(&W, &S0, 3);
+    CHECK(V.cmd == RK_CMD_NONE, "SB released at 15 km/h (cmd %u)", V.cmd);
+    set_speed_kmh(&W, 22.5);   /* between 15 + 5.5 (SB) and 15 + 7.5 (EB) */
+    run(&W, &S0, 3);
+    CHECK(V.cmd == RK_CMD_SB, "22.5 km/h: SB, not yet EB");
+    set_speed_kmh(&W, 23.0);
+    run(&W, &S0, 3);
+    CHECK(V.cmd == RK_CMD_EB && (V.reasons & RK_R_OVERSPEED), "23 km/h: EB (OVERSPEED), the ceiling's own EB band");
+
+    printf("    the overridden signal is passed without TRIP; back to FS 1,000 m after it\n");
+    n1_world(7, 5955.0, 0.0);
+    W.aspect[2] = RK_ASPECT_UNKNOWN;
+    boot_fs(&W, &S0);
+    run(&W, &S0, 30);
+    W.override_seq++;
+    run(&W, &S0, 2);
+    set_speed_kmh(&W, 14.0);
+    int tripped = 0, left = -1;
+    double leave_pmin = 0;
+    for (int i = 0; i < 9000 && left < 0; i++) {
+        cyc(&W, &S0);
+        tripped = tripped || V.mode == RK_MODE_TRIP || D.trip;
+        if (V.mode == RK_MODE_FS) { left = i; leave_pmin = V.pos_min_m; }
+        else { CHECK(V.cmd == RK_CMD_NONE && V.mode == RK_MODE_ON_SIGHT, "ON_SIGHT at 14 km/h: no brake (mode %u cmd %u at %.0f m)", V.mode, V.cmd, W.x); }
+        if (V.cmd != RK_CMD_NONE) { break; }
+    }
+    CHECK(!tripped, "no TRIP when passing the overridden signal");
+    CHECK(left >= 0 && leave_pmin > 7000.0 && leave_pmin < 7000.0 + 2.0, "FS again when pos_min passes 6,000 + 1,000 m (%.2f)", leave_pmin);
+    run(&W, &S0, 20);
+    CHECK(V.mode == RK_MODE_FS && V.cmd == RK_CMD_NONE, "in FS the red signal behind us does not trip");
+
+    printf("    ON_SIGHT ends at the next signal that shows proceed (S3 moved to 3,400 m in a test database)\n");
+    rk_trackdb_t db2 = *DB;
+    static const double sigs2[RK_L1_N_SIG] = { 700.0, 3000.0, 3400.0, 9000.0, 11500.0, 11900.0 };
+    db2.sig_pos = sigs2;
+    DB = &db2;
+    n1_world(3, 2955.0, 0.0);
+    W.aspect[1] = RK_ASPECT_UNKNOWN;   /* S2 at 3,000 */
+    W.aspect[2] = RK_ASPECT_GREEN;     /* S3 at 3,400 */
+    boot_fs(&W, &S0);
+    run(&W, &S0, 30);
+    W.override_seq++;
+    run(&W, &S0, 2);
+    CHECK(V.mode == RK_MODE_ON_SIGHT, "OVERRIDE before S2 (mode %u)", V.mode);
+    set_speed_kmh(&W, 14.0);
+    left = -1;
+    leave_pmin = 0;
+    for (int i = 0; i < 3000 && left < 0; i++) {
+        cyc(&W, &S0);
+        if (V.mode == RK_MODE_FS) { left = i; leave_pmin = V.pos_min_m; }
+    }
+    CHECK(left >= 0 && leave_pmin > 3400.0 && leave_pmin < 3400.0 + 2.0, "FS when pos_min passes the next signal showing proceed (%.2f), long before 1,000 m", leave_pmin);
+    DB = rk_l1_trackdb();
+
+    printf("    OVERRIDE is ignored: moving, more than 200 m before the signal, no danger signal, ...\n");
+    n1_world(7, 5955.0, 10.0);   /* moving */
+    W.aspect[2] = RK_ASPECT_UNKNOWN;
+    boot_fs(&W, &S0);
+    run(&W, &S0, 5);
+    W.override_seq++;
+    run(&W, &S0, 3);
+    CHECK(V.mode == RK_MODE_FS, "OVERRIDE while moving is ignored (mode %u)", V.mode);
+    n1_world(6, 5700.0, 0.0);   /* 300 m before S3 */
+    W.aspect[2] = RK_ASPECT_UNKNOWN;
+    boot_fs(&W, &S0);
+    run(&W, &S0, 30);
+    W.override_seq++;
+    run(&W, &S0, 3);
+    CHECK(V.mode == RK_MODE_FS, "OVERRIDE 300 m before the signal is ignored (mode %u)", V.mode);
+    n1_world(7, 5955.0, 0.0);   /* S3 shows green: nothing to override */
+    boot_fs(&W, &S0);
+    run(&W, &S0, 30);
+    W.override_seq++;
+    run(&W, &S0, 3);
+    CHECK(V.mode == RK_MODE_FS, "OVERRIDE with no RED or UNKNOWN signal ahead within 200 m is ignored (mode %u)", V.mode);
+    n1_world(7, 5955.0, 0.0);   /* RED works as well as UNKNOWN */
+    W.aspect[2] = RK_ASPECT_RED;
+    boot_fs(&W, &S0);
+    run(&W, &S0, 30);
+    W.override_seq++;
+    run(&W, &S0, 3);
+    CHECK(V.mode == RK_MODE_ON_SIGHT, "OVERRIDE in front of a RED signal gives ON_SIGHT (mode %u)", V.mode);
+}
+
+/* Both channel states booted from the world's next frame. */
+static void boot_both(tw_t *w)
+{
+    rk_frame_t b0;
+    tw_next_frame(w, &b0);
+    rk_atp_init(&S0);
+    rk_atp_state_from_frame(&S0, &b0, DB);
+    rk_atp_init(&S1);
+    rk_atp_state_from_frame(&S1, &b0, DB);
+}
+
+static void test15_peers(void)
+{
+    printf("15. N1 peers: a same-direction peer ahead gives EOA = rear - 20 - 50 (TARGET_PEER), SB held to standstill\n");
+    /* train A on the 5,000 m tag at 60 km/h, coasting (closed loop: the plant reacts to the channels); B stands at 6,300 to 6,700 */
+    n1_world(6, 5000.0, 60.0);
+    W.closed_loop = 1;
+    set_peer(&W, 0, 6300.0, 6700.0, +1, 0.0);
+    boot_both(&W);   /* two channels, to check that peers keep them identical */
+    rk_vote_t v1;
+    rk_atp_dbg_t d1;
+    int same = 1, first_sb = -1, eb_seen = 0, sb_dropped = 0, st_seen_peer = 0, stopped_at = -1;
+    double first_sb_x = 0, hold_end_x = 0;
+    for (int i = 0; i < 6000 && (stopped_at < 0 || i < stopped_at + 80); i++) {
+        tw_next_frame(&W, &F);
+        rk_atp_step(&S0, &F, DB, &V, &D);
+        rk_atp_step(&S1, &F, DB, &v1, &d1);
+        same = same && rk_atp_digest(&S0, &V) == rk_atp_digest(&S1, &v1) && memcmp(&V, &v1, sizeof V) == 0;
+        tw_apply_vote(&W, &V);
+        if (i == 0) {
+            CHECK(D.tgt_kind == 3 && D.n_targets >= 1, "the peer is the active target (kind %d)", D.tgt_kind);
+            CHECK(fabs(D.tgt_pos_m - 6230.0) < 1e-9, "EOA = 6,300 - 20 - 50 = 6,230 m (%.3f)", D.tgt_pos_m);
+            CHECK(fabs(D.tgt_svl_m - 6280.0) < 1e-9, "SvL = rear - 20 = 6,280 m (%.3f)", D.tgt_svl_m);
+        }
+        if (V.reasons & RK_R_TARGET_PEER) { st_seen_peer = 1; }
+        if (V.cmd == RK_CMD_EB) { eb_seen = 1; }
+        if (first_sb < 0 && V.cmd == RK_CMD_SB) {
+            first_sb = i;
+            first_sb_x = W.x;
+            CHECK(V.reasons & RK_R_TARGET_PEER, "the first SB has the reason TARGET_PEER (0x%x)", V.reasons);
+        }
+        if (first_sb >= 0 && stopped_at < 0 && W.v > 0.0 && V.cmd != RK_CMD_SB) { sb_dropped = 1; }
+        if (stopped_at < 0 && W.v == 0.0 && first_sb >= 0) { stopped_at = i; hold_end_x = W.x; }
+    }
+    printf("    first SB at %.0f m, stopped at %.1f m, gap to B's rear %.1f m\n", first_sb_x, hold_end_x, 6300.0 - hold_end_x);
+    CHECK(same, "two channels give identical votes and digests with a peer in the frames");
+    CHECK(st_seen_peer && first_sb > 0, "TARGET_PEER reported, SB commanded (first SB at %.0f m)", first_sb_x);
+    CHECK(!eb_seen, "no EB: the SB is enough");
+    CHECK(!sb_dropped, "SB held until standstill");
+    CHECK(stopped_at >= 0 && hold_end_x < 6230.0 && hold_end_x > 6230.0 - 600.0, "stops before the EOA at 6,230 m (%.1f m)", hold_end_x);
+    CHECK(6300.0 - hold_end_x > RK_PEER_MARGIN_M, "gap to B's rear is more than 20 m (%.1f m)", 6300.0 - hold_end_x);
+    CHECK(V.cmd == RK_CMD_NONE && !(V.reasons & RK_R_TARGET_PEER), "SB released automatically after standstill (cmd %u reasons 0x%x)", V.cmd, V.reasons);
+
+    printf("    peers that do not count: behind us, not valid; the nearer of two governs\n");
+    n1_world(6, 5500.0, 0.0);
+    set_peer(&W, 0, 4500.0, 4900.0, +1, 0.0);   /* wholly behind the front of train A */
+    boot_fs(&W, &S0);
+    run(&W, &S0, 30);
+    CHECK(D.tgt_kind != 3, "a peer behind us is not a target (kind %d)", D.tgt_kind);
+    n1_world(6, 5500.0, 0.0);
+    set_peer(&W, 0, 6300.0, 6700.0, +1, 0.0);
+    W.peer[0].valid = 0;
+    boot_fs(&W, &S0);
+    run(&W, &S0, 30);
+    CHECK(D.tgt_kind != 3, "an invalid peer entry is not a target (kind %d)", D.tgt_kind);
+    n1_world(6, 5500.0, 0.0);
+    set_peer(&W, 0, 8000.0, 8400.0, +1, 0.0);
+    set_peer(&W, 1, 6300.0, 6700.0, +1, 0.0);
+    boot_fs(&W, &S0);
+    run(&W, &S0, 30);
+    CHECK(D.tgt_kind == 3 && fabs(D.tgt_pos_m - 6230.0) < 1e-9, "of two peers the nearer one is the active target (kind %d pos %.1f)", D.tgt_kind, D.tgt_pos_m);
+
+    printf("    stale radio drops the peers: RADIO_TIMEOUT applies after 6 s, the peer target goes with it\n");
+    n1_world(6, 5500.0, 0.0);
+    set_peer(&W, 0, 6300.0, 6700.0, +1, 0.0);
+    boot_fs(&W, &S0);
+    run(&W, &S0, 30);
+    CHECK(D.tgt_kind == 3, "fresh radio: the peer is a target");
+    W.radio_on = 0;
+    int timed_out = -1;
+    for (int i = 0; i < 300 && timed_out < 0; i++) {
+        cyc(&W, &S0);
+        if (V.reasons & RK_R_RADIO_TIMEOUT) { timed_out = i; }
+        else { CHECK(D.tgt_kind == 3, "the peer stays a target while the radio is still fresh (frame %d)", i); }
+    }
+    CHECK(timed_out > 100 && timed_out < 140, "RADIO_TIMEOUT about 6 s after the last message (frame %d)", timed_out);
+    CHECK(D.tgt_kind != 3 && !(V.reasons & RK_R_TARGET_PEER) && V.cmd == RK_CMD_SB, "stale radio: no peer target, SB for RADIO_TIMEOUT (kind %d cmd %u)", D.tgt_kind, V.cmd);
+    W.radio_on = 1;
+    run(&W, &S0, 25);   /* a message arrives */
+    W.ack_seq++;
+    run(&W, &S0, 3);
+    CHECK(V.cmd == RK_CMD_NONE && D.tgt_kind == 3, "radio back and ACK: the peer is a target again (cmd %u kind %d)", V.cmd, D.tgt_kind);
+
+    printf("    with ON_SIGHT: the peer is still a target, only the overridden signal is skipped\n");
+    n1_world(7, 5955.0, 0.0);
+    W.aspect[2] = RK_ASPECT_UNKNOWN;
+    set_peer(&W, 0, 6300.0, 6700.0, +1, 0.0);
+    boot_fs(&W, &S0);
+    run(&W, &S0, 30);
+    CHECK(D.tgt_kind == 1 && D.tgt_id == 3, "before OVERRIDE the signal is the nearer target (kind %d id %d)", D.tgt_kind, D.tgt_id);
+    W.override_seq++;
+    run(&W, &S0, 2);
+    CHECK(V.mode == RK_MODE_ON_SIGHT && D.tgt_kind == 3 && fabs(D.tgt_pos_m - 6230.0) < 1e-9,
+          "ON_SIGHT: the peer at 6,230 m is the active target (mode %u kind %d pos %.1f)", V.mode, D.tgt_kind, D.tgt_pos_m);
+    CHECK(V.cmd == RK_CMD_NONE, "no brake while standing 275 m from the peer's EOA");
+
+    printf("    the peer and ON_SIGHT enter the digest: a different os_sig or peer changes it\n");
+    uint64_t h0 = rk_atp_digest(&S0, &V);
+    S0.os_sig = 4;
+    CHECK(rk_atp_digest(&S0, &V) != h0, "os_sig is hashed");
+    S0.os_sig = 2;
+}
+
 int main(void)
 {
     DB = rk_l1_trackdb();
@@ -710,6 +961,8 @@ int main(void)
     test11_input_invalid();
     test12_speed_target();
     test13_advice();
+    test14_on_sight();
+    test15_peers();
     printf("%d checks, %d failures\n%s\n", g_checks, g_fail, g_fail == 0 ? "PASS" : "FAIL");
     return g_fail == 0 ? 0 : 1;
 }

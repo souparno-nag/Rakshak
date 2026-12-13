@@ -217,6 +217,7 @@ typedef struct {
     int              tk;            /* TK_* */
     rk_target_kind_t ck;
     int              sig_idx;
+    int              peer_id;       /* TK_PEER: the peer's id */
     double           pos, v_target;
     rk_atp_cache_entry_t *ce;
     int              relevant;
@@ -255,6 +256,11 @@ void rk_atp_step(rk_atp_state_t *s, const rk_frame_t *f, const rk_trackdb_t *db,
     int ok = f->magic == RK_MAGIC_FRAME && f->version == RK_VERSION && f->crc32 == rk_frame_crc(f)
              && isfinite(f->v_a_mps) && isfinite(f->v_b_mps) && isfinite(f->odo_a_m) && isfinite(f->odo_b_m)
              && isfinite(f->tag_odo_a_m) && isfinite(f->tag_odo_b_m) && f->v_a_mps >= 0.0 && f->v_b_mps >= 0.0;
+    for (int p = 0; p < RK_MAX_PEER; p++) {
+        if (f->peer[p].valid && !(isfinite(f->peer[p].front_m) && isfinite(f->peer[p].rear_m) && isfinite(f->peer[p].v_mps))) {
+            ok = 0;   /* a peer report that cannot be used is a bad input, not a peer to ignore */
+        }
+    }
     if (!ok) {
         s->eb_reasons |= RK_R_INPUT_INVALID;
         if (s->last_k != 0) {
@@ -478,7 +484,24 @@ void rk_atp_step(rk_atp_state_t *s, const rk_frame_t *f, const rk_trackdb_t *db,
         tg[nt].tk = (eoa_sig == db->n_sig - 1) ? TK_END : TK_EOA;
         tg[nt].ck = RK_TARGET_EOA;
         tg[nt].sig_idx = eoa_sig;
+        tg[nt].peer_id = 0;
         tg[nt].pos = db->sig_pos[eoa_sig];
+        tg[nt].v_target = 0.0;
+        nt++;
+    }
+    /* Same-direction peers ahead (N1, brief 9.6): SvL = rear - 20 m, EOA = SvL - 50 m. They come in the radio message, so they
+     * are only as fresh as it is: when it times out the peers are dropped and RADIO_TIMEOUT (SB to standstill) applies. A peer
+     * whose front is behind our pos_min is not ahead. Opposing peers (N3) are not used yet. */
+    for (int p = 0; p < RK_MAX_PEER && radio_fresh; p++) {
+        const rk_peer_t *pr = &f->peer[p];
+        if (!pr->valid || pr->dir != 1 || !(pr->front_m > pos_min)) {
+            continue;
+        }
+        tg[nt].tk = TK_PEER;
+        tg[nt].ck = RK_TARGET_EOA;
+        tg[nt].sig_idx = -1;
+        tg[nt].peer_id = pr->id;
+        tg[nt].pos = pr->rear_m - RK_PEER_MARGIN_M - RK_SVL_OFFSET;
         tg[nt].v_target = 0.0;
         nt++;
     }
@@ -488,6 +511,7 @@ void rk_atp_step(rk_atp_state_t *s, const rk_frame_t *f, const rk_trackdb_t *db,
         tg[nt].tk = TK_SPEED;
         tg[nt].ck = RK_TARGET_SPEED;
         tg[nt].sig_idx = -1;
+        tg[nt].peer_id = 0;
         tg[nt].pos = drops[i].pos;
         tg[nt].v_target = drops[i].v;
         nt++;
@@ -520,7 +544,7 @@ void rk_atp_step(rk_atp_state_t *s, const rk_frame_t *f, const rk_trackdb_t *db,
             continue;   /* SPEED target not relevant: v_est <= V_target */
         }
         t->relevant = 1;
-        uint32_t reason = t->ck == RK_TARGET_SPEED ? RK_R_TARGET_SPEED : RK_R_TARGET_EOA;
+        uint32_t reason = t->ck == RK_TARGET_SPEED ? RK_R_TARGET_SPEED : (t->tk == TK_PEER ? RK_R_TARGET_PEER : RK_R_TARGET_EOA);
         if (pos_est >= t->lim.i) { t->status = RK_ST_INDS; }
         if (pos_est >= t->lim.p) { t->status = RK_ST_OVS; }
         if (pos_est >= t->lim.w) { t->status = RK_ST_WAS; }
@@ -543,7 +567,8 @@ void rk_atp_step(rk_atp_state_t *s, const rk_frame_t *f, const rk_trackdb_t *db,
             spd_over_p = 1;
         }
         t->permitted = rk_permitted_speed_m(&t->ce->t, pos_est, margin, mrsp_here, a_est);
-        if (best < 0 || t->permitted < tg[best].permitted) {
+        /* the active target gives the lowest permitted speed; when several give the same (all far away, at the ceiling) the nearest one */
+        if (best < 0 || t->permitted < tg[best].permitted || (t->permitted == tg[best].permitted && t->pos < tg[best].pos)) {
             best = i;
         }
     }
@@ -625,7 +650,7 @@ void rk_atp_step(rk_atp_state_t *s, const rk_frame_t *f, const rk_trackdb_t *db,
         vote->v_target_mps = t->v_target;
         vote->d_target_m = t->pos - pos_est;
         dbg->tgt_kind = t->tk;
-        dbg->tgt_id = t->sig_idx >= 0 ? t->sig_idx + 1 : 0;
+        dbg->tgt_id = t->sig_idx >= 0 ? t->sig_idx + 1 : (t->tk == TK_PEER ? t->peer_id : 0);
         dbg->tgt_pos_m = t->pos;
         dbg->tgt_svl_m = t->ck == RK_TARGET_EOA ? t->pos + RK_SVL_OFFSET : t->pos;
         dbg->tgt_v_mps = t->v_target;
