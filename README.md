@@ -8,7 +8,7 @@ All train, track and brake parameters are illustrative.
 
 ## Status
 
-Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal), M4 (`telemd`, the Node bridge and the browser DMI with the observer view), M5 (fault injection with `faultctl` and `cpuhog`, the scenario and campaign scripts, `docs/RESULTS.md`), M6 (SLM: `config/rakshak-slm.xml`, `scripts/start_slm.sh`, the fault campaign under SLM; the evidence documents), N1 (rear-end protection: OVERRIDE gives ON_SIGHT, a same-direction train ahead is a peer target; scenario `rear_end`), N2 (the adhesion advisor: a small logistic regression on synthetic data in `qnx/advisord`, tighten-only; scenario `adhesion_ai`, run with the advisor stopped and running).
+Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal), M4 (`telemd`, the Node bridge and the browser DMI with the observer view), M5 (fault injection with `faultctl` and `cpuhog`, the scenario and campaign scripts, `docs/RESULTS.md`), M6 (SLM: `config/rakshak-slm.xml`, `scripts/start_slm.sh`, the fault campaign under SLM; the evidence documents), N1 (rear-end protection: OVERRIDE gives ON_SIGHT, a same-direction train ahead is a peer target; scenario `rear_end`), N2 (the adhesion advisor: a small logistic regression on synthetic data in `qnx/advisord`, tighten-only; scenario `adhesion_ai`, run with the advisor stopped and running), N7 (`codelab/`: a standalone codelab on a fail-safe 2-out-of-2 voter with QNX pulses and a resource manager, in the format of github.com/qnx/codelabs; to be submitted as a pull request there).
 
 ## Requirements, build, demo and tests
 
@@ -95,7 +95,7 @@ All results in this repository are about our own software, in frames, counts and
 Not built yet (brief §4.2 and §15):
 
 - Recording a live run (`inputd -r`, the channels' votes) and replaying it through libatp on the host (`host/replay`) to check every digest offline. The digest identity between host and VM is checked today on a synthetic closed loop in `test_atp`.
-- N3 head-on, N4 degraded odometry as scenarios, N5 secpol (a type per process), N6 SOS, N7 the codelab.
+- N3 head-on, N4 degraded odometry as scenarios, N5 secpol (a type per process), N6 SOS.
 
 ## Documents
 

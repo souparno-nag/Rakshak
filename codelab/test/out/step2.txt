@@ -1,0 +1,10 @@
+crw-rw-rw-  1 root root 0,   1 2026-12-13 06:15 /dev/voter
+frame=20 A=- B=-
+frame=40 A=- B=-
+vote before hello: Operation not permitted
+hello A: No error
+hello A from a second open: Resource busy
+hello channel 7: Invalid argument
+unknown command: Inappropriate I/O control operation
+devctl_check exit: 0
+ls: /dev/voter: No such file or directory

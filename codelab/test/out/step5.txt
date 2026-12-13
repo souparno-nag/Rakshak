@@ -1,0 +1,22 @@
+== 5a. B takes 70 ms on every third frame (inside the 100 ms deadline): the history copes
+frame=240 applied=STOP reason=- lastvote A=240 B=239 late=0
+output lines: 6, MISMATCH: 0, TIMEOUT: 0
+voter: frame 23: applied=GO reason=-
+voter: frame 42: applied=STOP reason=-
+voter: frame 82: applied=GO reason=-
+voter: frame 122: applied=STOP reason=-
+voter: frame 162: applied=GO reason=-
+voter: frame 202: applied=STOP reason=-
+== 5b. B takes 120 ms on every third frame (past the deadline)
+frame=120 applied=STOP reason=TIMEOUT lastvote A=120 B=119 late=33
+voter: frame 23: applied=STOP reason=TIMEOUT
+-- B's own log:
+     33 client B: VOTE: Connection timed out
+      1 client B: pid 378310681, listening on channel 1
+== 5c. B freezes (SIGSTOP) while the output is GO: the deadline notices
+B stopped at:  frame=40 applied=GO reason=- lastvote A=40 B=40 late=0
+0.4 s later:   frame=48 applied=STOP reason=TIMEOUT lastvote A=48 B=40 late=0
+2 s later:     frame=88 applied=STOP reason=TIMEOUT lastvote A=88 B=40 late=0
+-- voter output since the freeze:
+voter: frame 42: applied=STOP reason=-
+voter: frame 43: applied=STOP reason=TIMEOUT

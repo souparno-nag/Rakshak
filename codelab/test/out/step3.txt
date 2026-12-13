@@ -1,0 +1,26 @@
+== 3a. the voter as a plain user cannot register /dev/voter
+voter: resmgr_attach: Operation not permitted
+== 3b. PATHSPACE only, client as another user: ConnectAttach works, the pulse does not
+client A: pid 377315351, listening on channel 1
+voter: frame 21: pulse to client A failed: Operation not permitted
+frame=70 applied=STOP reason=NO_VOTE lastvote A=0:- B=0:-
+== 3c. PATHSPACE and CONNECTION
+voter: frame 21: applied=GO reason=-
+voter: frame 40: applied=STOP reason=-
+frame=80 applied=STOP reason=- lastvote A=80:GO B=80:GO
+== 3d. B freezes (SIGSTOP) while the output is GO: the single slot keeps B's last vote
+B stopped at:  frame=81 applied=GO reason=- lastvote A=81:GO B=81:GO
+frame=101 applied=GO reason=- lastvote A=101:GO B=81:GO
+frame=121 applied=STOP reason=MISMATCH lastvote A=121:STOP B=81:GO
+frame=141 applied=STOP reason=MISMATCH lastvote A=141:STOP B=81:GO
+frame=162 applied=GO reason=- lastvote A=162:GO B=81:GO
+frame=182 applied=GO reason=- lastvote A=182:GO B=81:GO
+frame=202 applied=STOP reason=MISMATCH lastvote A=202:STOP B=81:GO
+frame=222 applied=STOP reason=MISMATCH lastvote A=222:STOP B=81:GO
+frame=242 applied=GO reason=- lastvote A=242:GO B=81:GO
+-- voter output since the freeze:
+voter: frame 80: applied=GO reason=-
+voter: frame 120: applied=STOP reason=MISMATCH
+voter: frame 160: applied=GO reason=-
+voter: frame 200: applied=STOP reason=MISMATCH
+voter: frame 240: applied=GO reason=-

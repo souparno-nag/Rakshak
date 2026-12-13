@@ -1,0 +1,12 @@
+== results
+kill A: reaction CHANNEL_LOST, frames from injection to latch: 0 0 0 0 0 (worst 0)
+kill B: reaction CHANNEL_LOST, frames from injection to latch: 0 1 0 0 1 (worst 1)
+stop A: reaction TIMEOUT, frames from injection to latch: 3 3 3 4 3 (worst 4)
+stop B: reaction TIMEOUT, frames from injection to latch: 3 4 3 3 4 (worst 4)
+== log
+voter: frame 1362: applied=GO reason=-
+voter: frame 1385: applied=STOP reason=TIMEOUT
+voter: frame 1395: ACK
+voter: frame 1396: applied=STOP reason=NO_VOTE
+voter: frame 1398: applied=GO reason=-
+voter: frame 1402: applied=STOP reason=-

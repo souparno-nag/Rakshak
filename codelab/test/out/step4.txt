@@ -1,0 +1,15 @@
+running:        frame=80 applied=STOP reason=- lastvote A=80:GO B=80:GO
+kill -9 B (pid 377835545) when:  frame=80 applied=STOP reason=- lastvote A=80:GO B=80:GO
+0.3 s later:    frame=86 applied=STOP reason=CHANNEL_LOST lastvote A=86:GO B=80:-
+ack while B is missing:
+  refused
+B restarted:    frame=106 applied=STOP reason=CHANNEL_LOST lastvote A=106:GO B=106:GO
+after ack:      frame=126 applied=STOP reason=- lastvote A=126:STOP B=126:STOP
+-- voter output:
+voter: frame 21: applied=GO reason=-
+voter: frame 40: applied=STOP reason=-
+voter: frame 80: applied=STOP reason=CHANNEL_LOST
+voter: frame 106: ACK
+voter: frame 106: applied=STOP reason=NO_VOTE
+voter: frame 107: applied=GO reason=-
+voter: frame 120: applied=STOP reason=-

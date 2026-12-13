@@ -21,6 +21,7 @@ milestone, with the milestone ID in the message.
 | Bridge and DMI code | `host/bridge`, `host/dmi` | yes | The visual design of the DMI is the owner's; the code reads every colour, size and spacing from `host/dmi/src/tokens.ts` |
 | Results and summaries | `tools/summarize_runs.py`, `docs/RESULTS.md` | yes (the tool); `RESULTS.md` is generated | The expectations are written in the tool before the runs, and a run that is missing shows as NOT RUN, never PASS |
 | SLM configuration | `config/rakshak-slm.xml`, `scripts/start_slm.sh` | yes | Tags checked against the QNX 8.0 `slm` reference in the SDP, then compared with `start_dev.sh` by `scripts/rk_launch_compare.sh` |
+| The codelab (N7) | `codelab/` | yes | Text and code written with the agent; every step was built with `qcc` and run on the VM by `codelab/test/run_tests.sh`, and the code blocks and terminal outputs in the codelab are generated from the tested sources and the recorded runs (`codelab/tools/build_codelab.py`), not typed |
 | Documents | `README.md`, `docs/ARCHITECTURE.md`, `docs/EVIDENCE.md`, `docs/SAFETY_NOTES.md`, this file | yes | Claims point to a file, a function or a run; see "Documents" below |
 
 **Not AI-written, or decided by the owner:**
