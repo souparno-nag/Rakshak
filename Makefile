@@ -14,7 +14,7 @@ HBUILD   := build/host
 -include .env
 TARGET   ?=
 
-QNX_BINS := $(BUILD)/hello $(BUILD)/simd $(BUILD)/inputd $(BUILD)/braked $(BUILD)/atp $(BUILD)/trackd $(BUILD)/faultctl $(BUILD)/telemd $(BUILD)/cpuhog $(BUILD)/advisord
+QNX_BINS := $(BUILD)/hello $(BUILD)/simd $(BUILD)/inputd $(BUILD)/braked $(BUILD)/atp $(BUILD)/trackd $(BUILD)/faultctl $(BUILD)/telemd $(BUILD)/cpuhog $(BUILD)/advisord $(BUILD)/probe
 QFLAGS   := $(CFLAGS) -D_QNX_SOURCE
 
 .PHONY: all qnx host-test qnx-test golden deploy clean
@@ -22,6 +22,10 @@ QFLAGS   := $(CFLAGS) -D_QNX_SOURCE
 all: qnx
 
 qnx: $(QNX_BINS)
+
+$(BUILD)/probe: qnx/probe/main.c
+	@mkdir -p $(BUILD)
+	$(QCC) $(QNX_VAR) $(CFLAGS) -D_QNX_SOURCE -o $@ $<
 
 $(BUILD)/hello: qnx/hello/hello.c
 	@mkdir -p $(BUILD)
