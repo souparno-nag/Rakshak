@@ -111,3 +111,20 @@ test("curve samples of one target accumulate; a new target starts afresh", () =>
   applyMessage(s, { ...tick(3, 1200, 10), curve: curve(1100, 4000) }, 0);   // another target
   expect(s.curveAll?.x).toEqual([1100, 1150, 1200]);
 });
+
+test("the reference EBI curve (K 0.9) that telemd sends when K is lowered accumulates with the samples of the same target and K", () => {
+  const s = emptySnapshot();
+  const curve = (seq: number, k: number, x: number[], vebi: number[], ref?: number[]) =>
+    ({ seq, from: "A", tgt_kind: 1, tgt_pos: 3000, tgt_v: 0, k_safe: k, x, vperm: x.map(() => 20), vebi, ...(ref ? { vebi_ref: ref } : {}) });
+  const t1 = { ...tick(1, 1000, 20), curve: curve(1, 0.9, [1000, 1050], [30, 31]) } as Tick;
+  applyMessage(s, t1, 0);
+  expect(s.curveAll?.vebi_ref).toBeUndefined();
+  const t2 = { ...tick(2, 1040, 20), curve: curve(2, 0.73, [1050, 1100], [27, 28], [31, 32]) } as Tick;
+  applyMessage(s, t2, 0);
+  expect(s.curveAll?.vebi_ref).toEqual([31, 32]);                    // telemd sent the K 0.9 curve itself
+  expect(s.curveAll?.x).toEqual([1050, 1100]);
+  const t3 = { ...tick(3, 1080, 20), curve: curve(3, 0.73, [1100, 1150], [28, 29], [32, 33]) } as Tick;
+  applyMessage(s, t3, 0);
+  expect(s.curveAll?.x).toEqual([1050, 1100, 1150]);                 // same target and K: samples accumulate
+  expect(s.curveAll?.vebi_ref).toEqual([31, 32, 33]);
+});

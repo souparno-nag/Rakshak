@@ -39,6 +39,7 @@ export interface Channel {
 export interface Curve {
   seq: number; from: string; tgt_kind: number; tgt_pos: number; tgt_v: number; k_safe: number;
   x: number[]; vperm: number[]; vebi: number[];
+  vebi_ref?: number[];          // N2: the EBI curve at K_safe 0.9, sent only while the channel uses a lower K
 }
 
 export interface Tick {
@@ -50,7 +51,7 @@ export interface Tick {
     rak_cmd: string; eb_failsafe: boolean; v_tacho_a: number; v_tacho_b: number; odo_a: number; odo_b: number;
   };
   trainB: null | { valid: boolean; front: number; rear: number; v: number; dir: number };
-  cab: null | { ack: number; sos: number; override: number; tag_seq: number; tag_id: number; sb_fail: boolean; rain: boolean; slide: boolean };
+  cab: null | { ack: number; sos: number; override: number; tag_seq: number; tag_id: number; sb_fail: boolean; rain: boolean; slide: number };
   dmi: { manual: boolean; notch: number; handle: number; ack: number; sos: number; override: number };
   atp: { A: Channel | null; B: Channel | null };
   braked: null | {
@@ -63,7 +64,7 @@ export interface Tick {
     tsr: { start: number; end: number; v: number }[];
     peers: { id: number; dir: number; front: number; rear: number; v: number; sos: number }[];
   };
-  advisor: null | { k_safe: number; age_s: number };
+  advisor: null | { k_safe: number; p: number; age_s: number };   // N2: what advisord publishes; the channels clamp it
   curve?: Curve;
 }
 

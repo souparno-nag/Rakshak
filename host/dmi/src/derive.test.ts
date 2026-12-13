@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { banners, brakeShown, mrspSteps, nextSignal, peerTarget, primaryChannel, targetLabel } from "./derive";
+import { advisorShown, banners, brakeShown, mrspSteps, nextSignal, peerTarget, primaryChannel, targetLabel } from "./derive";
 import type { Channel, EventMsg, Hello, Tick } from "./protocol";
 
 const hello = {
@@ -82,4 +82,14 @@ test("ON SIGHT shows a caution banner with the 15 km/h limit", () => {
   const t = tick({ atp: { A: ch({ mode: "ON_SIGHT", mode_i: 4 }), B: ch({ mode: "ON_SIGHT", mode_i: 4 }) } });
   expect(banners(hello, t, [])).toEqual([{ level: "info", text: "ON SIGHT: 15 km/h at most. Be ready to stop short of anything on the line." }]);
   expect(banners(hello, tick(), [])).toEqual([]);
+});
+
+test("the advisor badge: K in use, the advisor's p and age, and what happens when it goes quiet (N2)", () => {
+  expect(advisorShown(tick())).toBeNull();                                         // no advisord: nothing to show
+  const on = tick({ advisor: { k_safe: 0.73, p: 0.85, age_s: 0.4 }, atp: { A: ch({ k_safe: 0.73 }), B: ch({ k_safe: 0.73 }) } });
+  expect(advisorShown(on)).toEqual({ kInUse: 0.73, kAdvice: 0.73, p: 0.85, ageS: 0.4, stale: false, tightening: true });
+  const stale = tick({ advisor: { k_safe: 0.73, p: 0.85, age_s: 6.2 }, atp: { A: ch({ k_safe: 0.9 }), B: ch({ k_safe: 0.9 }) } });
+  expect(advisorShown(stale)).toMatchObject({ kInUse: 0.9, stale: true, tightening: false });   // the channels ignore advice older than 5 s
+  const odd = tick({ advisor: { k_safe: 1.4, p: -2, age_s: 1 }, atp: { A: ch({ k_safe: 0.9 }), B: ch({ k_safe: 0.9 }) } });
+  expect(advisorShown(odd)).toMatchObject({ kInUse: 0.9, tightening: false });                 // the DMI shows what the channel uses, not what is asked
 });

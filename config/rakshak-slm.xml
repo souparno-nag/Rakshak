@@ -10,7 +10,7 @@
     on -p 55f -C 1            <SLM:priority>55f</SLM:priority>  <SLM:runmask>0x2</SLM:runmask>
     on -u 1004:1004           <SLM:user>1004:1004</SLM:user>
     on -A connection,allow,nonroot   <SLM:ability>connection,allow,nonroot</SLM:ability>   (same syntax as on -A)
-    start order               a chain of <SLM:depend>: braked, simd, trackd, atp-a, atp-b, inputd, telemd.
+    start order               a chain of <SLM:depend>: braked, simd, trackd, atp-a, atp-b, inputd, telemd, advisord.
     waitfor /dev/...          <SLM:waitfor wait="pathname">   (start_dev.sh waits for the same two paths)
     restart.sh                <SLM:repair>restart</SLM:repair>
 
@@ -114,6 +114,18 @@
     <SLM:repair>restart</SLM:repair>
   </SLM:component>
 
+  <!-- 8. advisord (N2): the adhesion advisor, non-vital. Nothing depends on it; when it dies the advice goes stale after 5 s and the channels use K_safe 0.9. -->
+  <SLM:component name="advisord">
+    <SLM:depend state="stateless">telemd</SLM:depend>
+    <SLM:command>/data/rakshak/bin/advisord</SLM:command>
+    <SLM:user>1002:1002</SLM:user>
+    <SLM:priority>8r</SLM:priority>
+    <SLM:runmask>0x1</SLM:runmask>
+    <SLM:stdout iomode="a">/tmp/rakshak/logs/advisord.out</SLM:stdout>
+    <SLM:stderr iomode="a">/tmp/rakshak/logs/advisord.out</SLM:stderr>
+    <SLM:repair>restart</SLM:repair>
+  </SLM:component>
+
   <SLM:module name="rakshak">
     <SLM:member>braked</SLM:member>
     <SLM:member>simd</SLM:member>
@@ -122,6 +134,7 @@
     <SLM:member>atp-b</SLM:member>
     <SLM:member>inputd</SLM:member>
     <SLM:member>telemd</SLM:member>
+    <SLM:member>advisord</SLM:member>
   </SLM:module>
 
 </SLM:system>

@@ -126,7 +126,7 @@ int main(int argc, char **argv)
     rk_world_shm_t *wshm = world_shm.p;
     rk_sl_writer_init(&wshm->sl);
 
-    FILE *csv = rk_csv_open("simd.csv", "t_s,front_m,v_kmh,notch,handle,rak_cmd,failsafe,sb_eff,eb_eff,v_a_kmh,v_b_kmh,odo_a_m,odo_b_m,tag_seq,v_target_kmh", 1);
+    FILE *csv = rk_csv_open("simd.csv", "t_s,front_m,v_kmh,notch,handle,rak_cmd,failsafe,sb_eff,eb_eff,v_a_kmh,v_b_kmh,odo_a_m,odo_b_m,tag_seq,v_target_kmh,slides", 1);
 
     int chid = ChannelCreate(0);
     if (chid == -1) {
@@ -447,12 +447,13 @@ int main(int argc, char **argv)
         w.a_rak_cmd = rak_cmd;
         w.a_eb_failsafe = failsafe;
         w.sb_fail = sb_fail;
+        w.slide = (int32_t)plant.slide_events;
         rk_sl_write(&wshm->sl, &wshm->d, &w, sizeof w);
 
         if (csv != NULL && (tick % 10) == 0) {
-            fprintf(csv, "%.2f,%.2f,%.2f,%d,%.2f,%d,%d,%.3f,%.3f,%.2f,%.2f,%.2f,%.2f,%u,%.1f\n", t_s, plant.front_m, plant.v_mps / RK_KMH,
+            fprintf(csv, "%.2f,%.2f,%.2f,%d,%.2f,%d,%d,%.3f,%.3f,%.2f,%.2f,%.2f,%.2f,%u,%.1f,%u\n", t_s, plant.front_m, plant.v_mps / RK_KMH,
                     plant.notch, pout.handle, rak_cmd, failsafe, plant.sb_eff, plant.eb_eff, v_a / RK_KMH, v_b / RK_KMH, w.odo_a_m,
-                    w.odo_b_m, (unsigned)w.tag_seq, v_target_kmh);
+                    w.odo_b_m, (unsigned)w.tag_seq, v_target_kmh, (unsigned)plant.slide_events);
         }
         if ((tick % 1000) == 0) {
             rk_log(RK_LOG_INFO, "t=%.0f front=%.0f m v=%.1f km/h notch=%d handle=%.2f rak_cmd=%d%s", t_s, plant.front_m,

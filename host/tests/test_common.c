@@ -248,6 +248,11 @@ static void test_scenarios(void)
     expect(rk_forced_aspect(RK_FORCE_UNKNOWN) == RK_ASPECT_UNKNOWN && rk_forced_aspect(RK_ASPECT_RED) == RK_ASPECT_RED && rk_forced_is_danger(RK_FORCE_UNKNOWN)
                && rk_forced_is_danger(RK_ASPECT_RED) && !rk_forced_is_danger(0) && !rk_forced_is_danger(RK_ASPECT_GREEN),
            "forced aspects: UNKNOWN and RED are danger, 0 is automatic");
+    s = rk_scenario_find("adhesion_ai");
+    expect(s && s->pilot == RK_PILOT_INATTENTIVE && s->forced_aspect[1] == RK_ASPECT_RED && s->f_adh == 0.75 && s->rain == 1 && s->sb_fail_from_s < 0.0,
+           "adhesion_ai: spad on slippery rail (f_adh 0.75, rain), service brake works");
+    s = rk_scenario_find("adhesion_ai_sbfail");
+    expect(s && s->f_adh == 0.75 && s->rain == 1 && s->sb_fail_from_s == 0.0, "adhesion_ai_sbfail: the same with the service brake failed from t = 0");
     s = rk_scenario_find("spad");
     expect(s && !s->b_present, "scenarios without B have no train B");
     expect(rk_scenario_index(rk_scenario_find("base")) >= 0, "scenario index");

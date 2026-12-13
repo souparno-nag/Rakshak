@@ -560,6 +560,8 @@ typedef struct {
     int       valid;
     int       ch;                  /* which channel's status it was computed from */
     double    x[CURVE_N], vperm[CURVE_N], vebi[CURVE_N];
+    double    vebi_ref[CURVE_N];   /* N2: the EBI curve at K_safe 0.9, only when the channel uses a lower K */
+    int       has_ref;
     double    k_safe;
     int       tgt_kind;
     double    tgt_pos, tgt_v;
@@ -568,6 +570,10 @@ typedef struct {
 
 static curve_t g_curve;
 static rk_target_t g_target;          /* ~192 kB: static */
+static rk_target_t g_target_ref;      /* the same target at K_safe 0.9, for the reference EBI curve */
+static int g_target_ref_ok;
+static int g_target_ref_kind;
+static double g_target_ref_pos, g_target_ref_v;
 static int g_target_ok;
 static int g_target_kind;
 static double g_target_pos, g_target_v, g_target_k;
@@ -586,6 +592,32 @@ static double mrsp_window(const snap_t *s, double x)
         }
     }
     return v;
+}
+
+/* EBI curve: the highest speed at which the EBI of this target is still not passed with the front at x (EB is commanded when
+ * pos_max > EBI). Capped at the ceiling EBI of the MRSP. */
+static double ebi_speed(const rk_target_t *t, double x, double margin, double vm, double vt)
+{
+    double hi = vm + rk_dv_ebi(vm), lo = vt;
+    rk_limits_t lim;
+    int r = rk_limits_m(t, hi, 0.0, margin, &lim);
+    if (r == 0 || (r == 1 && x + margin <= lim.ebi)) {
+        return hi;
+    }
+    r = rk_limits_m(t, lo, 0.0, margin, &lim);
+    if (r == 1 && !(x + margin <= lim.ebi)) {
+        return lo;
+    }
+    for (int n = 0; n < RK_BISECT_ITERS; n++) {
+        double mid = (lo + hi) / 2;
+        r = rk_limits_m(t, mid, 0.0, margin, &lim);
+        if (r == 0 || (r == 1 && x + margin <= lim.ebi)) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
 }
 
 static void curve_update(const snap_t *s, int64_t now)
@@ -615,6 +647,17 @@ static void curve_update(const snap_t *s, int64_t now)
             return;
         }
     }
+    /* N2: when K_safe is below 0.9 the curve at 0.9 is built too, so the graph can show the EBI moving earlier */
+    int ref_ok = 0;
+    if (v->k_safe_used < RK_K_SAFE - 1e-9) {
+        if (!g_target_ref_ok || g_target_ref_kind != (int)kind || g_target_ref_pos != st->tgt_pos_m || g_target_ref_v != vt) {
+            g_target_ref_ok = rk_target_build(&g_target_ref, kind, st->tgt_pos_m, vt, RK_K_SAFE, rk_l1_grad, NULL) == 0;
+            g_target_ref_kind = (int)kind;
+            g_target_ref_pos = st->tgt_pos_m;
+            g_target_ref_v = vt;
+        }
+        ref_ok = g_target_ref_ok;
+    }
     double margin = v->pos_max_m - v->pos_est_m;
     if (!(margin >= 0.0) || !isfinite(margin)) {
         margin = 0.0;
@@ -625,33 +668,13 @@ static void curve_update(const snap_t *s, int64_t now)
         double vm = mrsp_window(s, x);
         g_curve.x[i] = x;
         g_curve.vperm[i] = rk_permitted_speed_m(&g_target, x, margin, vm, 0.0);
-        /* EBI curve: the highest speed at which the EBI of this target is still not passed with the front at x
-         * (EB is commanded when pos_max > EBI). Capped at the ceiling EBI of the MRSP. */
-        double hi = vm + rk_dv_ebi(vm), lo = vt, res;
-        rk_limits_t lim;
-        int r = rk_limits_m(&g_target, hi, 0.0, margin, &lim);
-        if (r == 0 || (r == 1 && x + margin <= lim.ebi)) {
-            res = hi;
-        } else {
-            r = rk_limits_m(&g_target, lo, 0.0, margin, &lim);
-            if (r == 1 && !(x + margin <= lim.ebi)) {
-                res = lo;
-            } else {
-                for (int n = 0; n < RK_BISECT_ITERS; n++) {
-                    double mid = (lo + hi) / 2;
-                    r = rk_limits_m(&g_target, mid, 0.0, margin, &lim);
-                    if (r == 0 || (r == 1 && x + margin <= lim.ebi)) {
-                        lo = mid;
-                    } else {
-                        hi = mid;
-                    }
-                }
-                res = lo;
-            }
+        g_curve.vebi[i] = ebi_speed(&g_target, x, margin, vm, vt);
+        if (ref_ok) {
+            g_curve.vebi_ref[i] = ebi_speed(&g_target_ref, x, margin, vm, vt);
         }
-        g_curve.vebi[i] = res;
     }
     g_curve.valid = 1;
+    g_curve.has_ref = ref_ok;
     g_curve.ch = ch;
     g_curve.k_safe = v->k_safe_used;
     g_curve.tgt_kind = st->tgt_kind;
@@ -767,7 +790,7 @@ static int build_tick(jb_t *j, const snap_t *s, int64_t now, int with_curve)
         ji(j, "tag_id", w->tag_id);
         jb(j, "sb_fail", w->sb_fail);
         jb(j, "rain", w->rain);
-        jb(j, "slide", w->slide);
+        ji(j, "slide", w->slide);   /* cumulative wheel-slide events */
         jclose(j, '}');
     } else {
         jnull(j, "trainA");
@@ -841,6 +864,7 @@ static int build_tick(jb_t *j, const snap_t *s, int64_t now, int with_curve)
     if (s->has_advice) {
         jopen(j, "advisor", '{');
         jnum(j, "k_safe", s->adv.k_safe, 3);
+        jnum(j, "p", s->adv.p_low_adh, 3);
         jnum(j, "age_s", s->has_world ? (double)(s->w.sim_t_ns - s->adv.t_ns) / 1e9 : -1.0, 3);
         jclose(j, '}');
     } else {
@@ -869,6 +893,13 @@ static int build_tick(jb_t *j, const snap_t *s, int64_t now, int with_curve)
             jf(j, "%.2f,", g_curve.vebi[i]);
         }
         jclose(j, ']');
+        if (g_curve.has_ref) {   /* N2: the EBI curve at K_safe 0.9, for comparison with the lowered one */
+            jopen(j, "vebi_ref", '[');
+            for (int i = 0; i < CURVE_N; i++) {
+                jf(j, "%.2f,", g_curve.vebi_ref[i]);
+            }
+            jclose(j, ']');
+        }
         jclose(j, '}');
     }
     jcomma_trim(j);

@@ -9,6 +9,7 @@
 #include <string.h>
 #include "atp_world.h"
 #include "pilot.h"
+#include "advisor.h"
 #include "rk_scenarios.h"
 
 #define KMH RK_KMH
@@ -38,6 +39,8 @@ typedef struct {
     double first_i, first_w, first_sb, first_eb;      /* positions, -1 = never */
     double first_sb_t, last_sb_t;
     int    sb_cycles, eb_cycles, spads, restarted_after_stop;
+    double k_min, k_max, p_last;      /* N2: K_safe the channel used (min and max over the run), the advisor's last p */
+    unsigned slides;                  /* N2: wheel-slide events */
     double end_t;
 } result_t;
 
@@ -61,7 +64,8 @@ static void aspects(const rk_scenario_t *sc, int asp[RK_L1_N_SIG])
     }
 }
 
-static result_t run_scenario(const char *name)
+/* advisor: 0 = advisord not running (no advice), 1 = advisord running (advisor.h once a second, as qnx/advisord does it) */
+static result_t run_scenario(const char *name, int advisor)
 {
     const rk_scenario_t *sc = rk_scenario_find(name);
     result_t r;
@@ -69,12 +73,17 @@ static result_t run_scenario(const char *name)
     r.first_i = r.first_w = r.first_sb = r.first_eb = -1;
     r.first_sb_t = r.last_sb_t = -1;
     r.first_stop_m = r.v_first_os_sb_kmh = -1;
+    r.k_min = 2.0;
+    r.k_max = 0.0;
     if (sc == NULL) { CHECK(0, "unknown scenario %s", name); return r; }
     rng = 88172645463325252ull + sc->seed;
     tw_init(&W, sc->start_tag, rk_l1_tag_pos[sc->start_tag], 0.0);
     W.closed_loop = 1;
     W.with_resistance = 1;
     W.sb_fail = sc->sb_fail_from_s == 0.0;
+    W.f_adh = sc->f_adh;
+    rk_adv_t adv;
+    rk_adv_init(&adv);
     int asp[RK_L1_N_SIG];
     aspects(sc, asp);
     memcpy(W.aspect, asp, sizeof asp);
@@ -116,6 +125,16 @@ static result_t run_scenario(const char *name)
         rk_vote_t v;
         rk_atp_dbg_t d;
         rk_atp_step(&S, &f, DB, &v, &d);
+        if (v.k_safe_used < r.k_min) { r.k_min = v.k_safe_used; }
+        if (v.k_safe_used > r.k_max) { r.k_max = v.k_safe_used; }
+        if (advisor && (W.k % 20) == 0) {   /* advisord: once a second it reads the world and publishes k (inputd stamps it with the frame's logic time) */
+            rk_adv_out_t ao;
+            rk_adv_in_t ai = { sc->rain, W.x, W.plant.slide_events, W.plant.sb_eff, W.plant.eb_eff, W.v };
+            rk_adv_step(&adv, &ai, &ao);
+            W.k_advice = ao.k;
+            W.advice_t_ns = tw_t_ns(&W);
+            r.p_last = ao.p;
+        }
         rk_atp_seal_vote(&v, 0, rk_atp_digest(&S, &v));
         tw_apply_vote(&W, &v);
 
@@ -173,9 +192,13 @@ static result_t run_scenario(const char *name)
         if (W.x >= RK_L1_LENGTH_M || (ever_moved && standstill_s > 10.0 && W.x >= r.eoa_m - 300.0)) { break; }
     }
     r.stop_m = W.x;
+    r.slides = W.plant.slide_events;
     r.gap_m = sc->b_present ? b_rear - W.x : 0.0;
     printf("  %-16s end t=%.0fs stop %.1f m (EOA %.0f, margin %.1f) max %.1f km/h | I %.0f W %.0f SB %.0f EB %.0f | SB %d EB %d cycles, spads %d\n", name,
            r.end_t, r.stop_m, r.eoa_m, r.eoa_m - r.stop_m, r.max_kmh, r.first_i, r.first_w, r.first_sb, r.first_eb, r.sb_cycles, r.eb_cycles, r.spads);
+    if (sc->f_adh < 1.0) {
+        printf("    adhesion: f_adh %.2f, advisor %s, K used %.3f to %.3f, p %.3f, %u wheel-slide events\n", sc->f_adh, advisor ? "on" : "off", r.k_min, r.k_max, r.p_last, r.slides);
+    }
     return r;
 }
 
@@ -184,31 +207,31 @@ int main(void)
     DB = rk_l1_trackdb();
     printf("closed-loop scenarios (host, one channel, tacho noise)\n");
 
-    result_t n = run_scenario("normal");
+    result_t n = run_scenario("normal", 0);
     CHECK(n.sb_cycles == 0 && n.eb_cycles == 0, "normal: no SB or EB (SB %d, EB %d cycles)", n.sb_cycles, n.eb_cycles);
     CHECK(n.stop_m < n.eoa_m && n.stop_m > n.eoa_m - 400.0 && n.spads == 0, "normal: stops before S6 and close to it (%.1f m)", n.stop_m);
     CHECK(n.end_t < 900.0, "normal: finishes within the scenario timeout (%.0f s)", n.end_t);
 
-    result_t b = run_scenario("base");
+    result_t b = run_scenario("base", 0);
     CHECK(b.sb_cycles == 0 && b.eb_cycles == 0 && b.stop_m < b.eoa_m && b.spads == 0, "base: OBEY stops before S2 with no SB or EB");
 
-    result_t s = run_scenario("spad");
+    result_t s = run_scenario("spad", 0);
     CHECK(s.first_i > 0 && s.first_w > 0 && s.first_sb > 0 && s.first_i < s.first_w && s.first_w <= s.first_sb, "spad: I, W, SB in order");
     CHECK(s.first_eb < 0 && s.stop_m < s.eoa_m && s.spads == 0, "spad: no EB, stops before S2 (%.1f m)", s.stop_m);
 
-    result_t sf = run_scenario("spad_sbfail");
+    result_t sf = run_scenario("spad_sbfail", 0);
     CHECK(sf.first_eb > 0 && sf.stop_m < sf.eoa_m && sf.spads == 0, "spad_sbfail: EB at the EBI, stops before S2 (%.1f m)", sf.stop_m);
 
-    result_t c = run_scenario("curve_overspeed");
+    result_t c = run_scenario("curve_overspeed", 0);
     CHECK(c.first_sb > 0 && c.first_sb < 4200.0, "curve_overspeed: SB before 4,200 m (%.0f)", c.first_sb);
     CHECK(c.v_at_4200_kmh > 0 && c.v_at_4200_kmh <= 80.0, "curve_overspeed: at most 80 km/h at 4,200 m (%.1f)", c.v_at_4200_kmh);
     CHECK(c.first_eb < 0, "curve_overspeed: no EB");
 
-    result_t rl = run_scenario("radio_loss");
+    result_t rl = run_scenario("radio_loss", 0);
     CHECK(rl.first_sb_t >= 64.0 && rl.first_sb_t <= 70.0, "radio_loss: SB from about t=66 s (%.1f)", rl.first_sb_t);
     CHECK(rl.restarted_after_stop && rl.stop_m < rl.eoa_m && rl.spads == 0, "radio_loss: stops, continues after the ACK, stops before S3 (%.1f m)", rl.stop_m);
 
-    result_t re = run_scenario("rear_end");
+    result_t re = run_scenario("rear_end", 0);
     printf("    rear_end: first stop %.1f m (S3 at 6,000), ON_SIGHT for %.0f s, max %.1f km/h in ON_SIGHT, first SB there at %.1f km/h, final stop %.1f m, gap to B's rear %.1f m\n",
            re.first_stop_m, re.on_sight_cycles * RK_T_CYCLE_S, re.max_os_kmh, re.v_first_os_sb_kmh, re.stop_m, re.gap_m);
     CHECK(re.first_stop_m > 5900.0 && re.first_stop_m < 6000.0, "rear_end: the train first stops before S3 (%.1f m)", re.first_stop_m);
@@ -219,6 +242,24 @@ int main(void)
     CHECK(re.stop_m > 6000.0 && re.stop_m < re.eoa_m, "rear_end: passes S3 under OVERRIDE and stops before 6,230 m (%.1f)", re.stop_m);
     CHECK(re.gap_m > RK_PEER_MARGIN_M, "rear_end: gap to B's rear above 20 m (%.1f)", re.gap_m);
     CHECK(re.spads == 0, "rear_end: no SPAD (%d)", re.spads);
+
+    /* N2: the same slippery-rail SPAD without and with the advisor. The model (tools/curves_ref.py) gives +24 m past the signal without it and 46 m
+     * short with K 0.7. The host run records whatever it gives; only the "on" run has to stop before S2 (brief 11.5). */
+    printf("  N2 adhesion_ai, advisor off and on (stop relative to the EOA at 3,000 m: positive = past it; SvL is at +50)\n");
+    result_t ao = run_scenario("adhesion_ai", 0);
+    result_t an = run_scenario("adhesion_ai", 1);
+    printf("    off: stop %+.1f m, first SB %.0f, first EB %.0f | on: stop %+.1f m, first SB %.0f, first EB %.0f\n", ao.stop_m - ao.eoa_m, ao.first_sb, ao.first_eb,
+           an.stop_m - an.eoa_m, an.first_sb, an.first_eb);
+    CHECK(ao.k_min == 0.9 && ao.k_max == 0.9, "adhesion_ai without the advisor: K stays 0.9 (%.3f to %.3f)", ao.k_min, ao.k_max);
+    CHECK(an.k_max <= 0.9 && an.k_min >= 0.7 && an.k_min < 0.8, "with the advisor K is between 0.7 and 0.9 and well below 0.9 on rain (%.3f to %.3f)", an.k_min, an.k_max);
+    CHECK(an.stop_m < an.eoa_m && an.spads == 0, "adhesion_ai with the advisor: stops before S2 (%+.1f m)", an.stop_m - an.eoa_m);
+    CHECK(an.stop_m <= ao.stop_m + 0.5, "the advisor never makes the stop later (%+.1f against %+.1f m)", an.stop_m - an.eoa_m, ao.stop_m - ao.eoa_m);
+    CHECK(an.first_sb > 0 && an.first_sb <= ao.first_sb, "the advisor brings the first SB earlier, never later (%.0f against %.0f m)", an.first_sb, ao.first_sb);
+    result_t fo = run_scenario("adhesion_ai_sbfail", 0);
+    result_t fn = run_scenario("adhesion_ai_sbfail", 1);
+    printf("    sb_fail variant, off: stop %+.1f m, first EB %.0f | on: stop %+.1f m, first EB %.0f\n", fo.stop_m - fo.eoa_m, fo.first_eb, fn.stop_m - fn.eoa_m, fn.first_eb);
+    CHECK(fn.stop_m <= fo.stop_m + 0.5, "sb_fail: the advisor never makes the stop later");
+    CHECK(fn.stop_m - fn.eoa_m < 50.0, "sb_fail with the advisor: stops before the SvL (EOA + 50 m) (%+.1f m)", fn.stop_m - fn.eoa_m);
 
     printf("%d checks, %d failures\n%s\n", g_checks, g_fail, g_fail == 0 ? "PASS" : "FAIL");
     return g_fail == 0 ? 0 : 1;

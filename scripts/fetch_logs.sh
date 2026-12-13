@@ -19,5 +19,10 @@ for r in $RUNS; do
     if [ "$r" = rear_end ]; then   # N1: the verdict is judged from channel A's per-frame log, the plant's trace and the wayside's, so they are kept too
         for f in atp-a.csv simd.csv trackd.csv; do [ -f "$ROOT/build/runs/$r/$f" ] && cp "$ROOT/build/runs/$r/$f" "$ROOT/docs/runs/$r/"; done
     fi
+    case "$r" in adhesion_*)   # N2: the per-frame log is big; keep what changes (mode, status, command, K) and the plant's trace once a second
+        awk -F, 'NR==1 || $3!=pm || $4!=ps || $5!=pc || $18!=pk {print; pm=$3; ps=$4; pc=$5; pk=$18}' "$ROOT/build/runs/$r/atp-a.csv" >"$ROOT/docs/runs/$r/atp-a-changes.csv"
+        awk -F, 'NR==1 || (NR-1)%10==0' "$ROOT/build/runs/$r/simd.csv" >"$ROOT/docs/runs/$r/simd-1hz.csv"
+        [ -f "$ROOT/build/runs/$r/advisord.csv" ] && cp "$ROOT/build/runs/$r/advisord.csv" "$ROOT/docs/runs/$r/" ;;
+    esac
     echo "fetched $r"
 done

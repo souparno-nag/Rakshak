@@ -1,7 +1,7 @@
 #!/bin/sh
 # One named run on the target (run as root): start the system, do what the run says at the stated simulated time, wait for
 # simd to finish, and collect the logs into /tmp/rakshak/logs/<run>/.  usage: rk_run.sh <run>
-# Runs: normal spad spad_sbfail curve_overspeed radio_loss rear_end | iso_telemd_kill iso_hog49 iso_hog51 |
+# Runs: normal spad spad_sbfail curve_overspeed radio_loss rear_end adhesion_ai_off adhesion_ai_on adhesion_ai_sbfail_off adhesion_ai_sbfail_on | iso_telemd_kill iso_hog49 iso_hog51 |
 #       fault_kill_atp_a fault_kill_atp_b fault_stall_atp_a fault_corrupt_a fault_kill_inputd fault_kill_braked | perm
 # Expectations are judged afterwards by tools/summarize_runs.py; this script only injects and collects.
 R=${RAKSHAK_DIR:-/data/rakshak}
@@ -27,9 +27,13 @@ wait_end() {
     sleep 2
 }
 
-SCEN=$RUN; DESC=""
+SCEN=$RUN; DESC=""; NOADV=0
 case "$RUN" in
 normal|spad|spad_sbfail|curve_overspeed|radio_loss|rear_end) DESC="no injection" ;;
+adhesion_ai_off)        SCEN=adhesion_ai; NOADV=1; DESC="f_adh 0.75, rain, advisord not running (K_safe 0.9)" ;;
+adhesion_ai_on)         SCEN=adhesion_ai; DESC="f_adh 0.75, rain, advisord running" ;;
+adhesion_ai_sbfail_off) SCEN=adhesion_ai_sbfail; NOADV=1; DESC="f_adh 0.75, rain, service brake failed, advisord not running" ;;
+adhesion_ai_sbfail_on)  SCEN=adhesion_ai_sbfail; DESC="f_adh 0.75, rain, service brake failed, advisord running" ;;
 iso_telemd_kill)   SCEN=spad; DESC="telemd killed at t=20 s" ;;
 iso_hog49)         SCEN=spad; DESC="cpuhog -p 49 -C 2,3 for 20 s from t=20 s" ;;
 iso_hog51)         SCEN=base; DESC="cpuhog -p 51 -C 2 for 5 s from t=20 s" ;;
@@ -45,7 +49,7 @@ esac
 
 echo "=== run $RUN: scenario $SCEN, $DESC"
 START_HMS=$(date +%H:%M:%S)      # slog2 keeps the buffers of earlier runs; its time stamps are the target's clock
-$R/bin/start_dev.sh "$SCEN" >/dev/null || exit 1
+NO_ADVISOR=$NOADV $R/bin/start_dev.sh "$SCEN" >/dev/null || exit 1
 sleep 2
 
 case "$RUN" in

@@ -69,6 +69,19 @@ export function mrspSteps(hello: Hello | null, tick: Tick | null, from: number, 
   return out;
 }
 
+export const ADVICE_MAX_AGE_S = 5;   // the channels ignore advice older than this (t_advice_max_age)
+
+export interface AdvisorShown { kInUse: number; kAdvice: number; p: number; ageS: number; stale: boolean; tightening: boolean }
+
+/* The adhesion advisor for the badge (N2). kInUse is what the channel really uses (it clamps the advice to [0.5, 0.9] and ignores
+ * advice older than 5 s); kAdvice and p are what advisord publishes. Null when no advisord is running. */
+export function advisorShown(tick: Tick | null): AdvisorShown | null {
+  const a = tick?.advisor;
+  if (!tick || !a) return null;
+  const kInUse = primaryChannel(tick)?.ch.k_safe ?? 0.9;
+  return { kInUse, kAdvice: a.k_safe, p: a.p, ageS: a.age_s, stale: a.age_s > ADVICE_MAX_AGE_S, tightening: kInUse < 0.9 - 1e-9 };
+}
+
 export type Level = "danger" | "warn" | "info";
 export interface Banner { level: Level; text: string }
 

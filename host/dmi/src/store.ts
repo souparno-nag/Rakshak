@@ -24,7 +24,7 @@ export interface Snapshot {
   maxEventId: number;
   uid: number;
   curveKey: string;
-  curveMap: Map<number, [number, number]>;
+  curveMap: Map<number, [number, number, number]>;      // x -> [vperm, vebi, vebi at K 0.9 (NaN: none)]
 }
 
 export const MAX_EVENTS = 300;
@@ -64,14 +64,17 @@ function stamp(s: Snapshot, e: EventMsg): EventMsg {
 
 /* Accumulate the curve samples of one target: later samples replace earlier ones at the same position. */
 function accumulateCurve(s: Snapshot, c: Curve): void {
-  const key = `${c.tgt_kind}:${c.tgt_pos}:${c.tgt_v}:${c.k_safe}`;
+  const key = `${c.tgt_kind}:${c.tgt_pos}:${c.tgt_v}:${c.k_safe}:${c.vebi_ref ? 1 : 0}`;
   if (key !== s.curveKey) {
     s.curveKey = key;
     s.curveMap = new Map();
   }
-  for (let i = 0; i < c.x.length; i++) s.curveMap.set(c.x[i]!, [c.vperm[i]!, c.vebi[i]!]);
+  for (let i = 0; i < c.x.length; i++) s.curveMap.set(c.x[i]!, [c.vperm[i]!, c.vebi[i]!, c.vebi_ref?.[i] ?? NaN]);
   const xs = [...s.curveMap.keys()].sort((a, b) => a - b);
-  s.curveAll = { ...c, x: xs, vperm: xs.map((x) => s.curveMap.get(x)![0]), vebi: xs.map((x) => s.curveMap.get(x)![1]) };
+  const all: Curve = { ...c, x: xs, vperm: xs.map((x) => s.curveMap.get(x)![0]!), vebi: xs.map((x) => s.curveMap.get(x)![1]!) };
+  if (c.vebi_ref) all.vebi_ref = xs.map((x) => s.curveMap.get(x)![2]!);
+  else delete all.vebi_ref;
+  s.curveAll = all;
 }
 
 export function applyMessage(s: Snapshot, m: Incoming, wallMs: number): void {

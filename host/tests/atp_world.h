@@ -20,6 +20,7 @@ typedef struct {
     int    closed_loop;          /* use the plant: commands slow the train */
     rk_plant_t plant;
     int    sb_fail;
+    double f_adh;                /* closed loop: adhesion factor on the true brakes (init: 1, dry) */
     int    pilot_notch;          /* closed loop: the pilot's controls (default 0: coasting without resistance) */
     double pilot_handle;
     int    with_resistance;      /* closed loop: running resistance on (default off, as the brief's tables) */
@@ -73,6 +74,7 @@ static inline void tw_init(tw_t *w, int tag_id, double x, double v_mps)
     for (int i = 0; i < RK_L1_N_SIG; i++) {
         w->aspect[i] = RK_ASPECT_GREEN;
     }
+    w->f_adh = 1.0;
     w->brake_state = RK_BRK_RUN;
     w->braked_present = 1;
     w->applied = RK_CMD_NONE;
@@ -88,7 +90,7 @@ static inline void tw_next_frame(tw_t *w, rk_frame_t *f)
         double dt = RK_T_CYCLE_S;
         double x0 = w->x;
         if (w->closed_loop) {
-            rk_plant_in_t in = { w->pilot_notch, w->pilot_handle, w->applied, 1.0, w->sb_fail, !w->with_resistance };
+            rk_plant_in_t in = { w->pilot_notch, w->pilot_handle, w->applied, w->f_adh, w->sb_fail, !w->with_resistance };
             for (int i = 0; i < 5; i++) {
                 rk_plant_step(&w->plant, &in, RK_SIM_DT_S, rk_l1_grad, NULL);
             }

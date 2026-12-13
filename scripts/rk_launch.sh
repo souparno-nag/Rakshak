@@ -3,7 +3,7 @@
 R=${RAKSHAK_DIR:-/data/rakshak}
 L=/tmp/rakshak/logs
 
-# rk_start <name> [scenario]   names: braked simd trackd atp-a atp-b inputd telemd
+# rk_start <name> [scenario]   names: braked simd trackd atp-a atp-b inputd telemd advisord
 rk_start() {
     case "$1" in
     braked)  on -p 55f -C 1 $R/bin/braked -u 1001 -g 1001 >>$L/braked.out 2>&1 </dev/null & ;;
@@ -14,6 +14,7 @@ rk_start() {
     # inputd sends pulses to the channels of another user: that needs the CONNECTION ability (section 12)
     inputd)  on -p 52f -C 1 -A connection,allow,nonroot -u 1003:1003 $R/bin/inputd >>$L/inputd.out 2>&1 </dev/null & ;;
     telemd)  on -p 10r -C 0 -u 1002:1002 $R/bin/telemd -p 7400 >>$L/telemd.out 2>&1 </dev/null & ;;
+    advisord) on -p 8r -C 0 -u 1002:1002 $R/bin/advisord >>$L/advisord.out 2>&1 </dev/null & ;;
     *) echo "rk_start: unknown process '$1'" >&2; return 2 ;;
     esac
 }

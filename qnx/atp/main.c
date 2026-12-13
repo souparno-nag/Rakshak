@@ -102,7 +102,7 @@ int main(int argc, char **argv)
     rk_sl_write(&stp->sl, &stp->d, &status, sizeof status);
 
     FILE *csv = rk_csv_open(chan == 0 ? "atp-a.csv" : "atp-b.csv",
-                            "k,t_s,mode,status,cmd,reasons,release_req,v_est_kmh,pos_est_m,pos_max_m,pos_min_m,v_perm_kmh,d_target_m,brake_state,digest,step_us,resync", 1);
+                            "k,t_s,mode,status,cmd,reasons,release_req,v_est_kmh,pos_est_m,pos_max_m,pos_min_m,v_perm_kmh,d_target_m,brake_state,digest,step_us,resync,k_safe", 1);
     if (csv != NULL) {
         setvbuf(csv, NULL, _IOFBF, 1 << 14);
     }
@@ -246,10 +246,10 @@ int main(int argc, char **argv)
             prev_reasons = vote.reasons;
         }
         if (csv != NULL) {
-            fprintf(csv, "%llu,%.2f,%u,%u,%u,0x%x,%u,%.2f,%.1f,%.1f,%.1f,%.2f,%.1f,%u,%016llx,%lld,%d\n", (unsigned long long)vote.k,
+            fprintf(csv, "%llu,%.2f,%u,%u,%u,0x%x,%u,%.2f,%.1f,%.1f,%.1f,%.2f,%.1f,%u,%016llx,%lld,%d,%.3f\n", (unsigned long long)vote.k,
                     (double)(now - t_start) / 1e9, vote.mode, vote.status, vote.cmd, vote.reasons, vote.release_req, vote.v_est_mps / RK_KMH,
                     vote.pos_est_m, vote.pos_max_m, vote.pos_min_m, vote.v_perm_mps / RK_KMH, vote.d_target_m, f.brake_state,
-                    (unsigned long long)vote.digest, (long long)step_us, dbg.resynced);
+                    (unsigned long long)vote.digest, (long long)step_us, dbg.resynced, vote.k_safe_used);
             if ((frames_done % 20) == 0) {
                 fflush(csv);
             }

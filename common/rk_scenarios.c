@@ -24,6 +24,10 @@ static const rk_scenario_t scenarios[] = {
     { "radio_loss", 0, RK_PILOT_OBEY, { [S(3)] = RK_ASPECT_RED }, NA, 60.0, 80.0, 1.0, 0, 900.0, 1u, NO_B },
     /* rear_end (N1): start on the 5,000 m tag (index 6); S3 is defective (UNKNOWN); train B stands at 6,300 to 6,700, same direction;
      * AGGRESSIVE stops at S3, presses OVERRIDE after 5 s, then aims for 60 km/h. */
+    /* adhesion_ai (N2): spad on slippery rail: f_adh 0.75 and rain, the service brake works. Run twice: advisord not running, then running. */
+    { "adhesion_ai", 0, RK_PILOT_INATTENTIVE, { [S(2)] = RK_ASPECT_RED }, NA, NA, NA, 0.75, 1, 600.0, 1u, NO_B },
+    /* adhesion_ai_sbfail: the harder variant: the service brake is out as well */
+    { "adhesion_ai_sbfail", 0, RK_PILOT_INATTENTIVE, { [S(2)] = RK_ASPECT_RED }, 0.0, NA, NA, 0.75, 1, 600.0, 1u, NO_B },
     { "rear_end", 6, RK_PILOT_AGGRESSIVE, { [S(3)] = RK_FORCE_UNKNOWN }, NA, NA, NA, 1.0, 0, 600.0, 1u, 1, +1, 6700.0, 400.0, 0.0 },
 };
 

@@ -35,7 +35,7 @@ make deploy                       # binaries, scripts, config/rakshak-slm.xml, a
 **Run the demo.** The simulation runs at real time (`normal` is 591 s of simulated time and `spad`, the demo of the red signal, 166 s, in the runs of `docs/RESULTS.md`).
 
 ```sh
-ssh root@<ip> /data/rakshak/bin/start_slm.sh spad      # Rakshak under SLM (config/rakshak-slm.xml); scenarios: normal spad spad_sbfail curve_overspeed base campaign radio_loss rear_end
+ssh root@<ip> /data/rakshak/bin/start_slm.sh spad      # Rakshak under SLM (config/rakshak-slm.xml); scenarios: normal spad spad_sbfail curve_overspeed base campaign radio_loss rear_end adhesion_ai adhesion_ai_sbfail
 cd host/bridge && npm install && npm run dev           # terminal 2: TCP 7400 (telemd) to WebSocket 7401
 cd host/dmi    && npm install && npm run dev           # terminal 3: open http://localhost:5173 (cab display on the left, observer view on the right)
 ssh root@<ip> /data/rakshak/bin/stop.sh                # when done (stops slm first)

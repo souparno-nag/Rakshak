@@ -1,3 +1,4 @@
+import { advisorShown } from "../derive";
 import type { Banner, BrakeShown } from "../derive";
 import type { Tick } from "../protocol";
 import { colour } from "../tokens";
@@ -24,10 +25,19 @@ export function RadioBadge({ tick, timeoutS }: { tick: Tick | null; timeoutS: nu
   return <span className="badge" style={{ borderColor: c }} title="Age of the last radio message from the wayside"><span aria-hidden>{have && age <= timeoutS ? "◉" : "✕"}</span>RADIO <small>{have ? `${age.toFixed(1)} s` : "none"}</small></span>;
 }
 
+/* The adhesion advisor (N2): the K_safe the channels use, what the advisor asks for, the model's p, how old the advice is, and the rule that
+ * it is advisory only. A stale advice (more than 5 s) is not used by the channels, so then K in use is 0.9. */
 export function KSafeBadge({ tick }: { tick: Tick | null }) {
-  const k = tick?.advisor?.k_safe;
-  if (k == null) return null;
-  return <span className="badge" title="K_safe from the adhesion advisor (it can only lower it)">ADVISOR <small>K {k.toFixed(2)}</small></span>;
+  const a = advisorShown(tick);
+  if (!a) return null;
+  const c = a.stale ? colour.warn : a.tightening ? colour.info : colour.border;
+  return (
+    <span className="badge" style={{ borderColor: c }} title="Adhesion advisor: a small model trained on synthetic data. The channels clamp its K_safe to 0.5 to 0.9 and ignore it when it is older than 5 s, so it can only make braking more cautious.">
+      <span aria-hidden>{a.stale ? "✕" : a.tightening ? "▼" : "◇"}</span>
+      ADVISOR <small>K {a.kInUse.toFixed(2)} in use · p {a.p.toFixed(2)} · {a.ageS.toFixed(1)} s{a.stale ? " · STALE, K 0.90" : ""}</small>
+      <small> ADVISORY: can only tighten</small>
+    </span>
+  );
 }
 
 const LEVEL_COL = { danger: colour.danger, warn: colour.warn, info: colour.info } as const;

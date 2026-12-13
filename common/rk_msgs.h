@@ -129,7 +129,7 @@ typedef struct {                        /* /rakshak_world, writer simd, 100 Hz *
     double   tag_odo_a_m, tag_odo_b_m;
     uint32_t ack_seq, sos_seq, override_seq;       /* cab buttons */
     int32_t  scenario;
-    int32_t  rain, slide, sb_fail, _pad;           /* rain and slide events, SB failure injected */
+    int32_t  rain, slide, sb_fail, _pad;           /* rain flag; cumulative wheel-slide events (N2, from the plant); SB failure injected */
 } rk_world_t;
 _Static_assert(sizeof(rk_world_t) == 200, "rk_world_t size");
 
@@ -146,10 +146,11 @@ _Static_assert(sizeof(rk_radio_t) == 296, "rk_radio_t size");
 
 typedef struct {                        /* /rakshak_advice, writer advisord, 1 Hz */
     uint32_t seq, _pad;
-    double   k_safe;
-    int64_t  t_ns;
+    double   k_safe;                    /* what the channels get: 0.9 - 0.2 p (they clamp it to [0.5, 0.9] whatever it says) */
+    int64_t  t_ns;                      /* the world's simulated time of this message */
+    double   p_low_adh;                 /* the model's probability of low adhesion (display) */
 } rk_advice_t;
-_Static_assert(sizeof(rk_advice_t) == 24, "rk_advice_t size");
+_Static_assert(sizeof(rk_advice_t) == 32, "rk_advice_t size");
 
 typedef struct {                        /* /rakshak_dmi_cmd, writer telemd, on change */
     uint32_t seq;

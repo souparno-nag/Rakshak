@@ -62,6 +62,7 @@ export function DistanceSpeedGraph({ hello, tick, curve, curveAll, history, mark
       <text x={L - 6} y={T - 12} fill={colour.textMuted} fontSize={font.tiny} textAnchor="end">km/h</text>
       <text x={W - R} y={H - 4} fill={colour.textMuted} fontSize={font.tiny} textAnchor="end">position, km</text>
       <path d={mrspLine} fill="none" stroke={colour.mrsp} strokeWidth={2} />
+      {curveAll?.vebi_ref && <path d={line(curveAll.vebi_ref, curveAll.x)} fill="none" stroke={colour.curveEbi} strokeWidth={1.5} strokeDasharray="2 5" strokeOpacity={0.7} />}
       {curveAll && <path d={line(curveAll.vebi, curveAll.x)} fill="none" stroke={colour.curveEbi} strokeWidth={2} strokeDasharray="7 4" />}
       {curveAll && <path d={line(curveAll.vperm, curveAll.x)} fill="none" stroke={colour.curveP} strokeWidth={2.5} />}
       {tgt != null && inX(tgt) && (
@@ -89,7 +90,7 @@ export function DistanceSpeedGraph({ hello, tick, curve, curveAll, history, mark
       <g fontSize={font.tiny} fill={colour.textMuted}>
         <line x1={L + 8} x2={L + 34} y1={14} y2={14} stroke={colour.trace} strokeWidth={2.5} /><text x={L + 40} y={18}>speed</text>
         <line x1={L + 100} x2={L + 126} y1={14} y2={14} stroke={colour.curveP} strokeWidth={2.5} /><text x={L + 132} y={18}>P permitted</text>
-        <line x1={L + 230} x2={L + 256} y1={14} y2={14} stroke={colour.curveEbi} strokeWidth={2} strokeDasharray="7 4" /><text x={L + 262} y={18}>EBI</text>
+        <line x1={L + 230} x2={L + 256} y1={14} y2={14} stroke={colour.curveEbi} strokeWidth={2} strokeDasharray="7 4" /><text x={L + 262} y={18}>EBI{curveAll?.vebi_ref ? ` K ${curveAll.k_safe.toFixed(2)} (dotted: K 0.90)` : ""}</text>
         <line x1={L + 310} x2={L + 336} y1={14} y2={14} stroke={colour.mrsp} strokeWidth={2} /><text x={L + 342} y={18}>speed limit</text>
         <text x={L + 440} y={18}>markers: ● I  ● W  ▲ SB  ■ EB</text>
       </g>

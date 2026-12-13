@@ -4,7 +4,7 @@
 # Env: RAKSHAK_DIR (default /data/rakshak), SLM_RATE (restarts allowed per component, default 30/min; SLM's own default of
 # 2/min would stop restarting during a fault campaign, which kills the same process many times a minute).
 R=${RAKSHAK_DIR:-/data/rakshak}; S=${1:-spad}
-case "$S" in -h|--help) echo "usage: start_slm.sh [scenario]   (normal spad spad_sbfail curve_overspeed base campaign radio_loss rear_end; default spad)"; exit 0;; esac
+case "$S" in -h|--help) echo "usage: start_slm.sh [scenario]   (normal spad spad_sbfail curve_overspeed base campaign radio_loss rear_end adhesion_ai adhesion_ai_sbfail; default spad)"; exit 0;; esac
 D=$(dirname "$0")
 L=/tmp/rakshak/logs
 "$D/stop.sh" >/dev/null 2>&1 || true            # a clean slate: stops an earlier slm first, then the processes

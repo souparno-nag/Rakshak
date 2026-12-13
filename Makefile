@@ -14,7 +14,7 @@ HBUILD   := build/host
 -include .env
 TARGET   ?=
 
-QNX_BINS := $(BUILD)/hello $(BUILD)/simd $(BUILD)/inputd $(BUILD)/braked $(BUILD)/atp $(BUILD)/trackd $(BUILD)/faultctl $(BUILD)/telemd $(BUILD)/cpuhog
+QNX_BINS := $(BUILD)/hello $(BUILD)/simd $(BUILD)/inputd $(BUILD)/braked $(BUILD)/atp $(BUILD)/trackd $(BUILD)/faultctl $(BUILD)/telemd $(BUILD)/cpuhog $(BUILD)/advisord
 QFLAGS   := $(CFLAGS) -D_QNX_SOURCE
 
 .PHONY: all qnx host-test qnx-test golden deploy clean
@@ -35,6 +35,7 @@ ATP_SRC    := qnx/atp/main.c libatp/atp.c libcurves/curves.c common/rk_shm.c com
 TRACKD_SRC := qnx/trackd/main.c common/rk_shm.c common/rk_crc32.c common/rk_track_line1.c common/rk_scenarios.c
 FAULTCTL_SRC := qnx/faultctl/main.c common/rk_shm.c common/rk_crc32.c
 TELEMD_SRC := qnx/telemd/main.c libcurves/curves.c common/rk_shm.c common/rk_crc32.c common/rk_track_line1.c common/rk_scenarios.c
+ADVISORD_SRC := qnx/advisord/main.c libcurves/curves.c common/rk_shm.c common/rk_crc32.c
 PROC_DEPS  := $(wildcard common/*.h common/*.c libcurves/*.[ch] libatp/*.[ch] qnx/*/*.[ch])
 
 $(BUILD)/simd: $(PROC_DEPS)
@@ -66,6 +67,11 @@ $(BUILD)/faultctl: $(PROC_DEPS)
 $(BUILD)/telemd: $(PROC_DEPS)
 	@mkdir -p $(BUILD)
 	$(QCC) $(QNX_VAR) $(QFLAGS) $(INC) -o $@ $(TELEMD_SRC) -lm -lslog2 -lsocket
+
+# advisord: the non-vital adhesion advisor (N2); its model is qnx/advisord/coeffs.h, written by tools/train_advisor.py.
+$(BUILD)/advisord: $(PROC_DEPS)
+	@mkdir -p $(BUILD)
+	$(QCC) $(QNX_VAR) $(QFLAGS) $(INC) -Iqnx/advisord -o $@ $(ADVISORD_SRC) -lm -lslog2
 
 $(BUILD)/cpuhog: $(PROC_DEPS)
 	@mkdir -p $(BUILD)
