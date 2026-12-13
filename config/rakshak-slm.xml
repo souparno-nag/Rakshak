@@ -11,7 +11,10 @@
     on -u 1004:1004           <SLM:user>1004:1004</SLM:user>
     on -A connection,allow,nonroot   <SLM:ability>connection,allow,nonroot</SLM:ability>   (same syntax as on -A)
     start order               a chain of <SLM:depend>: braked, simd, trackd, atp-a, atp-b, inputd, telemd, advisord.
-    waitfor /dev/...          <SLM:waitfor wait="pathname">   (start_dev.sh waits for the same two paths)
+    waitfor /dev/...          <SLM:waitfor wait="pathname">   (start_dev.sh waits for /dev/shmem/rakshak_world and for braked. N5: slm opens a path to wait for
+                              it, and with the security policy it may not connect to braked, so slm waits for braked's shared memory
+                              /dev/shmem/rakshak_brake_out, which braked creates just before it attaches /dev/rakshak/brake; atp retries
+                              the brake connection every 100 ms, start_dev.sh reads the directory instead (rk_wait_brake))
     restart.sh                <SLM:repair>restart</SLM:repair>
     on -T <type>              the SLM type element of each component (N5: the security types of config/secpol/rakshak.pol;
                               start_slm.sh drops these lines when the target has no security policy)
@@ -34,7 +37,7 @@
     <SLM:runmask>0x2</SLM:runmask>
     <SLM:stdout iomode="a">/tmp/rakshak/logs/braked.out</SLM:stdout>
     <SLM:stderr iomode="a">/tmp/rakshak/logs/braked.out</SLM:stderr>
-    <SLM:waitfor wait="pathname">/dev/rakshak/brake</SLM:waitfor>
+    <SLM:waitfor wait="pathname">/dev/shmem/rakshak_brake_out</SLM:waitfor>
     <SLM:repair>restart</SLM:repair>
   </SLM:component>
 
