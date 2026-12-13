@@ -47,7 +47,22 @@ frames ring (`common/rk_msgs.h`, `common/rk_seqlock.h`). Names are `RK_SHM_*` in
    received (`radio_seq != 0`), as the brief's "no tag or radio yet" says. A stale radio then produces RADIO_TIMEOUT SB
    on the same step, so the STANDBY to FS rule "radio fresh" is enforced either way.
 4. **Resync step.** On the resync step the TRIP check is skipped; it runs on the next step.
-5. **Peers and SOS** are stubbed (no PEER targets, no SOS reaction); the reason bits are reserved.
+5. **Peers (N1) and SOS.** A valid same-direction peer whose front is ahead of `pos_min` is an EOA target at rear - 20 m - 50 m
+   (reason TARGET_PEER, SB held to standstill like a signal EOA). Peers come in the radio message, so they are used only while the
+   radio is fresh; when it times out they are dropped and RADIO_TIMEOUT (SB) applies. A valid peer with a non-finite number is
+   INPUT_INVALID (EB), not a peer to ignore. Opposing peers (N3) are not used yet and there is no SOS reaction (N6); the reason bits
+   are reserved. The active target is the one with the lowest permitted speed; when several give the same speed (all far away, at the
+   ceiling) it is the nearest, so a train ahead is shown before the end of the line. The new behaviour needed no new state, so the
+   digest (which hashes every field of `rk_atp_state_t`, `os_sig` included) already covers it; `test_atp` checks that two channels
+   give identical votes and digests with a peer in the frames.
+5a. **ON_SIGHT (N1).** OVERRIDE at standstill within 200 m before the first RED or UNKNOWN signal gives ON_SIGHT: that signal is skipped
+   for the EOA and for TRIP, the ceiling is 15 km/h (SB above 20.5, released at 15 or less). It ends at 1,000 m after the overridden signal,
+   or when `pos_min` passes the next signal (the one after it) if that shows proceed. Peers are not skipped.
+5b. **Plant and wayside for N1.** `simd` puts train B in `/rakshak_world` from the scenario (`b_*` fields of `rk_scenario_t`); `trackd`
+   copies it into the radio peers (id 2; A is 1) at 1 Hz and uses it for block occupancy. A forced aspect of `RK_FORCE_UNKNOWN` is sent as
+   aspect UNKNOWN. The AGGRESSIVE pilot obeys like OBEY until it has pressed OVERRIDE (5 s after stopping at the defective signal), then
+   aims for 60 km/h and keeps the throttle open, so after the first SB the traction lockout stays and it does not creep up on B between
+   brake releases. `simd` does not count passing a danger signal as a SPAD while channel A reports ON_SIGHT (the OVERRIDE is the authority).
 6. **SBI with the odometry margin.** SBI = min(SBI1, SBI2 - (pos_max - pos_est)) for EOA targets, SBI2 - margin for SPEED
    targets, W/P/I derived from that SBI. Implemented in libcurves as `rk_limits_m` and `rk_permitted_speed_m`; the
    original functions are the margin = 0 case, so the golden vectors still apply unchanged.

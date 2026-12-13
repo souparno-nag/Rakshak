@@ -126,6 +126,36 @@ class Run:
                 return num(r["t_s"])
         return None
 
+    def atp(self):
+        """Channel A's per-frame log (atp-a.csv): mode, command, reason bits and v_est in km/h."""
+        out = []
+        for x in rows(os.path.join(self.dir, "atp-a.csv")):
+            try:
+                out.append({"k": int(x["k"]), "mode": int(x["mode"]), "cmd": int(x["cmd"]), "reasons": int(x["reasons"], 16),
+                            "v": float(x["v_est_kmh"]), "pos": float(x["pos_est_m"])})
+            except (KeyError, ValueError, TypeError):
+                continue
+        return out
+
+    def first_standstill_m(self):
+        """Front position where the train first stood still after having moved (simd.csv)."""
+        moved = False
+        for r in self.simd:
+            v = num(r.get("v_kmh"))
+            if v is None:
+                continue
+            if v > 0:
+                moved = True
+            elif moved:
+                return num(r.get("front_m"))
+        return None
+
+    def peer_rear_m(self):
+        """Train B's rear, as trackd put it into the radio (last row of trackd.csv; -1 = no train B)."""
+        t = rows(os.path.join(self.dir, "trackd.csv"))
+        v = num(t[-1].get("B_rear_m")) if t else None
+        return v if v is not None and v >= 0 else None
+
     def restarted_after_stop(self):
         moved = stopped = False
         for r in self.simd:
@@ -181,6 +211,48 @@ def exp_radio(r):
             [("first SB between t = 64 and 70 s", t is not None and 64.0 <= t <= 70.0), ("continued after the stop", r.restarted_after_stop()),
              ("stopped before S3", r.margin is not None and r.margin > 0), ("no SPAD", r.spads == 0)],
             "first SB at t = %s s; %s; %s" % ("-" if t is None else "%.1f" % t, r.stop_text(), r.positions_text()))
+
+
+def exp_rear_end(r):
+    """N1 (brief 4.2, 9.6, 9.8, 11.5). Bits of the reasons: OVERSPEED 0x2, TARGET_PEER 0x10. Modes: ON_SIGHT 4. Commands: SB 1, EB 2."""
+    a = r.atp()
+    stop1 = r.first_standstill_m()
+    os_rows = [x for x in a if x["mode"] == 4]
+    first_os = os_rows[0] if os_rows else None
+    ov_sb = [x for x in os_rows if x["cmd"] == 1 and x["reasons"] & 0x2]
+    v_sb = ov_sb[0]["v"] if ov_sb else None
+    rel = [(p, c) for p, c in zip(os_rows, os_rows[1:]) if p["cmd"] == 1 and p["reasons"] & 0x2 and c["cmd"] == 0]
+    rel_v = [c["v"] for _, c in rel]
+    peer_sb = [i for i, x in enumerate(a) if x["mode"] == 4 and x["cmd"] == 1 and x["reasons"] & 0x10]
+    held = bool(peer_sb)
+    still = None
+    if peer_sb:
+        for i in range(peer_sb[0], len(a)):
+            if a[i]["v"] == 0.0:
+                still = i
+                break
+            if a[i]["cmd"] == 0:
+                held = False
+        held = held and still is not None
+    b_rear = r.peer_rear_m()
+    gap = None if b_rear is None or r.stop is None else b_rear - r.stop
+    checks = [
+        ("stopped before S3 (6,000 m) first", stop1 is not None and stop1 < 6000.0),
+        ("OVERRIDE gave ON_SIGHT, entered at standstill", first_os is not None and first_os["v"] < 1.0),
+        ("overspeed SB above 20.5 km/h in ON_SIGHT, no EB band reached", v_sb is not None and 20.49 <= v_sb < 22.5),
+        ("overspeed SB released at 15 km/h or less", bool(rel_v) and all(v <= 15.005 for v in rel_v)),
+        ("TARGET_PEER SB, held until standstill", held),
+        ("no EB", r.first("EB") is None and not r.latches),
+        ("stopped before the peer EOA (6,230 m)", r.margin is not None and r.margin > 0),
+        ("gap to B's rear above 20 m", gap is not None and gap > 20.0),
+        ("no SPAD", r.spads == 0),
+        ("ended at standstill behind B", r.end == "standstill_at_target"),
+    ]
+    return ("stops at S3 (UNKNOWN); OVERRIDE after 5 s gives ON_SIGHT; overspeed SB above 20.5 km/h; stops before 6,230 m behind train B (rear 6,300 m): no SPAD, no collision, gap above 20 m",
+            checks,
+            "first stop %s m; first overspeed SB at %s km/h, released at %s km/h; %s; gap to B's rear %s m; %s" %
+            ("-" if stop1 is None else "%.1f" % stop1, "-" if v_sb is None else "%.2f" % v_sb, "-" if not rel_v else "%.2f" % rel_v[0], r.stop_text(),
+             "-" if gap is None else "%.1f" % gap, r.positions_text()))
 
 
 def exp_iso_telemd(r):
@@ -256,6 +328,7 @@ RUNS = OrderedDict([
     ("spad_sbfail", ("spad_sbfail", exp_sbfail)),
     ("curve_overspeed", ("curve_overspeed", exp_curve)),
     ("radio_loss", ("radio_loss", exp_radio)),
+    ("rear_end", ("rear_end (N1)", exp_rear_end)),
     ("iso_telemd_kill", ("spad, telemd killed at t = 20 s", exp_iso_telemd)),
     ("iso_hog49", ("spad, cpuhog -p 49 -C 2,3 for 20 s", exp_iso_hog49)),
     ("iso_hog51", ("base, cpuhog -p 51 -C 2 for 5 s", exp_iso_hog51)),
@@ -553,6 +626,12 @@ def main():
     w("| M5 | Radio timeout (`radio_loss`) | %s | run `radio_loss` |" % res("radio_loss"))
     w("| M6 | DMI and observer view | manual check | not judged by a script: a script cannot tell whether a browser page is right. The check was made by hand in a browser at M4 (README, \"M4 results\", `scripts/m4_check.sh`) |")
     w("| M7 | Evidence | %s | %s |" % (m7_res, esc(m7)))
+    w("")
+
+    w("## Extension rows (brief 4.2)\n")
+    w("| ID | What | Result | Evidence |")
+    w("|---|---|---|---|")
+    w("| N1 | Rear-end protection with a failed signal (`rear_end`) | %s | run `rear_end` below |" % res("rear_end"))
     w("")
 
     w("## Runs\n")

@@ -2,7 +2,7 @@
 # Launch Rakshak without SLM (brief 13.4). Run as root on the target.  usage: start_dev.sh [scenario]
 # Each process runs as its own user and priority, pinned to its CPU (rk_launch.sh, brief 7.2). Output goes to /tmp/rakshak/logs/<name>.out.
 R=${RAKSHAK_DIR:-/data/rakshak}; S=${1:-spad}
-case "$S" in -h|--help) echo "usage: start_dev.sh [scenario]   (normal spad spad_sbfail curve_overspeed base campaign radio_loss; default spad)"; exit 0;; esac
+case "$S" in -h|--help) echo "usage: start_dev.sh [scenario]   (normal spad spad_sbfail curve_overspeed base campaign radio_loss rear_end; default spad)"; exit 0;; esac
 D=$(dirname "$0")
 "$D/stop.sh" >/dev/null 2>&1 || true            # a clean slate: old shared memory is owned by other users
 [ -x "$R/bin/braked" ] || { echo "start_dev.sh: $R/bin/braked missing (deploy first)" >&2; exit 1; }

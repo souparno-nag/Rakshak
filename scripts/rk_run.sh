@@ -1,7 +1,7 @@
 #!/bin/sh
 # One named run on the target (run as root): start the system, do what the run says at the stated simulated time, wait for
 # simd to finish, and collect the logs into /tmp/rakshak/logs/<run>/.  usage: rk_run.sh <run>
-# Runs: normal spad spad_sbfail curve_overspeed radio_loss | iso_telemd_kill iso_hog49 iso_hog51 |
+# Runs: normal spad spad_sbfail curve_overspeed radio_loss rear_end | iso_telemd_kill iso_hog49 iso_hog51 |
 #       fault_kill_atp_a fault_kill_atp_b fault_stall_atp_a fault_corrupt_a fault_kill_inputd fault_kill_braked | perm
 # Expectations are judged afterwards by tools/summarize_runs.py; this script only injects and collects.
 R=${RAKSHAK_DIR:-/data/rakshak}
@@ -29,7 +29,7 @@ wait_end() {
 
 SCEN=$RUN; DESC=""
 case "$RUN" in
-normal|spad|spad_sbfail|curve_overspeed|radio_loss) DESC="no injection" ;;
+normal|spad|spad_sbfail|curve_overspeed|radio_loss|rear_end) DESC="no injection" ;;
 iso_telemd_kill)   SCEN=spad; DESC="telemd killed at t=20 s" ;;
 iso_hog49)         SCEN=spad; DESC="cpuhog -p 49 -C 2,3 for 20 s from t=20 s" ;;
 iso_hog51)         SCEN=base; DESC="cpuhog -p 51 -C 2 for 5 s from t=20 s" ;;

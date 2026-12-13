@@ -8,7 +8,7 @@ All train, track and brake parameters are illustrative.
 
 ## Status
 
-Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal), M4 (`telemd`, the Node bridge and the browser DMI with the observer view), M5 (fault injection with `faultctl` and `cpuhog`, the scenario and campaign scripts, `docs/RESULTS.md`), M6 (SLM: `config/rakshak-slm.xml`, `scripts/start_slm.sh`, the fault campaign under SLM; the evidence documents).
+Milestones done: M0 (skeleton, build/deploy), M1 (libcurves: braking curves and supervision limits, tested against golden vectors from `tools/curves_ref.py`), M2 (common library, the `simd` plant and `inputd` frame builder; there is no protection yet, so a SPAD is expected), M3a (libatp: one supervision channel's pure state machine, host- and VM-tested), M3b (the vital processes: `braked`, two `atp` channels, `inputd` pulses, `trackd`, `faultctl`; the train now stops before a red signal), M4 (`telemd`, the Node bridge and the browser DMI with the observer view), M5 (fault injection with `faultctl` and `cpuhog`, the scenario and campaign scripts, `docs/RESULTS.md`), M6 (SLM: `config/rakshak-slm.xml`, `scripts/start_slm.sh`, the fault campaign under SLM; the evidence documents), N1 (rear-end protection: OVERRIDE gives ON_SIGHT, a same-direction train ahead is a peer target; scenario `rear_end`).
 
 ## Requirements, build, demo and tests
 
@@ -35,7 +35,7 @@ make deploy                       # binaries, scripts, config/rakshak-slm.xml, a
 **Run the demo.** The simulation runs at real time (`normal` is 591 s of simulated time and `spad`, the demo of the red signal, 166 s, in the runs of `docs/RESULTS.md`).
 
 ```sh
-ssh root@<ip> /data/rakshak/bin/start_slm.sh spad      # Rakshak under SLM (config/rakshak-slm.xml); scenarios: normal spad spad_sbfail curve_overspeed base campaign radio_loss
+ssh root@<ip> /data/rakshak/bin/start_slm.sh spad      # Rakshak under SLM (config/rakshak-slm.xml); scenarios: normal spad spad_sbfail curve_overspeed base campaign radio_loss rear_end
 cd host/bridge && npm install && npm run dev           # terminal 2: TCP 7400 (telemd) to WebSocket 7401
 cd host/dmi    && npm install && npm run dev           # terminal 3: open http://localhost:5173 (cab display on the left, observer view on the right)
 ssh root@<ip> /data/rakshak/bin/stop.sh                # when done (stops slm first)
@@ -93,7 +93,7 @@ All results in this repository are about our own software, in frames, counts and
 Not built yet (brief §4.2 and §15):
 
 - Recording a live run (`inputd -r`, the channels' votes) and replaying it through libatp on the host (`host/replay`) to check every digest offline. The digest identity between host and VM is checked today on a synthetic closed loop in `test_atp`.
-- N1 rear-end protection with failed signals, N2 the adhesion advisor, N3 head-on, N4 degraded odometry as scenarios, N5 secpol (a type per process), N6 SOS, N7 the codelab.
+- N2 the adhesion advisor, N3 head-on, N4 degraded odometry as scenarios, N5 secpol (a type per process), N6 SOS, N7 the codelab.
 
 ## Documents
 
@@ -263,6 +263,19 @@ command is applied; (3) the target's `sh` cannot use `|` in a `${var%%pattern}`,
 | SLM against `start_dev.sh` (`scripts/rk_launch_compare.sh`) | all 7 processes: identical priority, policy, uid, gid, runmask and abilities (the CONNECTION ability on `inputd` only); started in the order braked, simd, trackd, atp A, atp B, inputd, telemd |
 | Campaign under SLM, the script restarts nothing | `kill atp-a` and `kill atp-b`: 20 of 20 detected the same frame, 20 of 20 started again by SLM (new pid, alive), 20 of 20 released again by the pilot's ACK. Stall and corrupt: 40 of 40 within 2 frames, as before |
 | Campaign under SLM, `kill inputd` and `kill braked` | **PASS**, "masked by SLM restart (~2 ms) — safety property verified", by the owner's rule (a spec correction of 12 Dec 2026), proved for each of the 20 injections from a trace of `braked`'s output and the frame ring (`faultctl trace`, tables in `docs/RESULTS.md`). `kill inputd`: 0 of 10 latched, in all 10 the frame sequence has no gap in k (every step 1, CRC good) and `braked` stayed in RUN with its latch counters unchanged; the longest interval between two frames was 104 ms (150 ms is the INPUT_LOST threshold). `kill braked`: in all 10 the new `braked` started EB_LATCHED / INIT with EB applied, stayed latched, and went to RUN only after the pilot's ACK counter went up (14 to 16 frames after the restart); none came up in RUN. The script-supervised campaign (all 80 latched within the bounds) is kept as run `campaign_script` |
+
+#### N1 results (VM, 13 Dec 2026; scenario `rear_end`; metres and km/h; the run is in `docs/RESULTS.md` and `docs/runs/rear_end/`)
+
+`scripts/run_scenarios.sh rear_end` (real processes under `start_dev.sh`, simulated time 229 s). Train A starts on the 5,000 m tag, S3 is defective (UNKNOWN), train B stands at 6,300 to 6,700 m, the pilot is AGGRESSIVE.
+
+| What | Result |
+|---|---|
+| Stops at S3 first | first standstill at 5,975.8 m (S3 at 6,000 m), no SB or EB on the way |
+| OVERRIDE | the pilot presses it 5.0 s after the stop (t = 142 s); channel A goes to ON_SIGHT at standstill, 15 km/h ceiling |
+| Overspeed SB | first SB at 20.52 km/h (ceiling 15 + 5.5), released at 14.97 km/h; no EB band reached |
+| Passing S3 | at 16.7 km/h in ON_SIGHT: no TRIP, not counted as a SPAD |
+| Peer target | TARGET_PEER, EOA 6,230 m (B's rear 6,300 - 20 - 50); SB at 6,209 m at 11.3 km/h, held to standstill |
+| Stop | **6,223.0 m**: 7.0 m before the EOA, **77.0 m** from B's rear (limit: more than 20 m); SPADs 0, EB 0, latches 0 |
 
 ### Target directory
 

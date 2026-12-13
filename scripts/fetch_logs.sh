@@ -16,5 +16,8 @@ for r in $RUNS; do
     for f in summary.csv braked.csv faults.csv campaign.csv run.meta braked_status.txt perm.txt slm_status.txt slm_slog2.txt trace.csv launch_compare.txt; do
         [ -f "$ROOT/build/runs/$r/$f" ] && cp "$ROOT/build/runs/$r/$f" "$ROOT/docs/runs/$r/"
     done
+    if [ "$r" = rear_end ]; then   # N1: the verdict is judged from channel A's per-frame log, the plant's trace and the wayside's, so they are kept too
+        for f in atp-a.csv simd.csv trackd.csv; do [ -f "$ROOT/build/runs/$r/$f" ] && cp "$ROOT/build/runs/$r/$f" "$ROOT/docs/runs/$r/"; done
+    fi
     echo "fetched $r"
 done
