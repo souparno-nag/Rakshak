@@ -13,6 +13,8 @@
     start order               a chain of <SLM:depend>: braked, simd, trackd, atp-a, atp-b, inputd, telemd, advisord.
     waitfor /dev/...          <SLM:waitfor wait="pathname">   (start_dev.sh waits for the same two paths)
     restart.sh                <SLM:repair>restart</SLM:repair>
+    on -T <type>              the SLM type element of each component (N5: the security types of config/secpol/rakshak.pol;
+                              start_slm.sh drops these lines when the target has no security policy)
 
   Every depend is state="stateless": when a component dies and is restarted, the components that depend on it keep running.
   That is what restart.sh does (it starts only the one process that died) and what the design needs (brief 7.5): a killed
@@ -26,6 +28,7 @@
   <!-- 1. braked: the 2oo2 voter. Starts as root (it needs the path space), opens /dev/rakshak/brake for uid/gid 1001 itself. -->
   <SLM:component name="braked">
     <SLM:command>/data/rakshak/bin/braked</SLM:command>
+    <SLM:type>braked_t</SLM:type>
     <SLM:args>-u 1001 -g 1001</SLM:args>
     <SLM:priority>55f</SLM:priority>
     <SLM:runmask>0x2</SLM:runmask>
@@ -39,6 +42,7 @@
   <SLM:component name="simd">
     <SLM:depend state="stateless">braked</SLM:depend>
     <SLM:command>/data/rakshak/bin/simd</SLM:command>
+    <SLM:type>sim_t</SLM:type>
     <SLM:args>-S /data/rakshak/config/scenario</SLM:args>
     <SLM:user>1004:1004</SLM:user>
     <SLM:priority>54f</SLM:priority>
@@ -52,6 +56,7 @@
   <SLM:component name="trackd">
     <SLM:depend state="stateless">simd</SLM:depend>
     <SLM:command>/data/rakshak/bin/trackd</SLM:command>
+    <SLM:type>sim_t</SLM:type>
     <SLM:args>-S /data/rakshak/config/scenario</SLM:args>
     <SLM:user>1004:1004</SLM:user>
     <SLM:priority>30f</SLM:priority>
@@ -66,6 +71,7 @@
   <SLM:component name="atp-a">
     <SLM:depend state="stateless">trackd</SLM:depend>
     <SLM:command>/data/rakshak/bin/atp</SLM:command>
+    <SLM:type>atp_t</SLM:type>
     <SLM:args>-c A</SLM:args>
     <SLM:user>1001:1001</SLM:user>
     <SLM:priority>50f</SLM:priority>
@@ -79,6 +85,7 @@
   <SLM:component name="atp-b">
     <SLM:depend state="stateless">atp-a</SLM:depend>
     <SLM:command>/data/rakshak/bin/atp</SLM:command>
+    <SLM:type>atp_t</SLM:type>
     <SLM:args>-c B</SLM:args>
     <SLM:user>1001:1001</SLM:user>
     <SLM:priority>50f</SLM:priority>
@@ -92,6 +99,7 @@
   <SLM:component name="inputd">
     <SLM:depend state="stateless">atp-b</SLM:depend>
     <SLM:command>/data/rakshak/bin/inputd</SLM:command>
+    <SLM:type>input_t</SLM:type>
     <SLM:ability>connection,allow,nonroot</SLM:ability>
     <SLM:user>1003:1003</SLM:user>
     <SLM:priority>52f</SLM:priority>
@@ -105,6 +113,7 @@
   <SLM:component name="telemd">
     <SLM:depend state="stateless">inputd</SLM:depend>
     <SLM:command>/data/rakshak/bin/telemd</SLM:command>
+    <SLM:type>telem_t</SLM:type>
     <SLM:args>-p 7400</SLM:args>
     <SLM:user>1002:1002</SLM:user>
     <SLM:priority>10r</SLM:priority>
@@ -118,6 +127,7 @@
   <SLM:component name="advisord">
     <SLM:depend state="stateless">telemd</SLM:depend>
     <SLM:command>/data/rakshak/bin/advisord</SLM:command>
+    <SLM:type>advisor_t</SLM:type>
     <SLM:user>1002:1002</SLM:user>
     <SLM:priority>8r</SLM:priority>
     <SLM:runmask>0x1</SLM:runmask>

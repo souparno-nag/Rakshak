@@ -16,8 +16,10 @@ chmod 1777 /tmp/rakshak/run /tmp/rakshak/logs
 rm -f /tmp/rakshak/run/* $L/*.csv $L/*.out
 [ -f $L/summary.csv ] && chmod 666 $L/summary.csv
 echo "$S" >"$R/config/scenario"; chmod 644 "$R/config/scenario"      # simd and trackd read the scenario name from here (-S)
-# The XML names /data/rakshak; use the directory this copy is deployed to.
-sed "s#/data/rakshak#$R#g" "$R/config/rakshak-slm.xml" >/tmp/rakshak/slm.xml
+# The XML names /data/rakshak; use the directory this copy is deployed to. The <SLM:type> lines are for a target with a security policy
+# (N5, like "on -T" in rk_launch.sh); without /proc/boot/secpol.bin, or with RK_NO_TYPES=1, they are left out.
+if [ -e /proc/boot/secpol.bin ] && [ "${RK_NO_TYPES:-0}" != 1 ]; then KEEP=cat; else KEEP="grep -v <SLM:type>"; fi
+sed "s#/data/rakshak#$R#g" "$R/config/rakshak-slm.xml" | $KEEP >/tmp/rakshak/slm.xml
 $R/bin/faultctl init                                   # creates /rakshak_fault (all clear)
 $R/bin/slm -p 56 -R "${SLM_RATE:-30/min}" -vv /tmp/rakshak/slm.xml >>$L/slm.out 2>&1 </dev/null &
 waitfor /dev/slm 5 || { echo "start_slm.sh: slm did not come up (see $L/slm.out)" >&2; exit 1; }
