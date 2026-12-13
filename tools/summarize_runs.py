@@ -796,6 +796,8 @@ def main():
       "braked evaluates the vote for frame K when frame K+1 appears (brief 10.2), so a fault that first affects frame k_inj + 1 cannot be noticed before "
       "k_inj + 2: one cycle after the first affected frame, two frames (100 ms) after the frame counter's value at the injection, which is what the table "
       "measures. The project owner set the bound to 2 frames on this basis (a correction of the specification); the measured counts are unchanged.")
+    w("- Since N2, `advisord` runs in every run except the two `adhesion_ai_*_off` ones. On dry rail with no braking its model gives p about 0.06, so the channels use K_safe 0.888 instead of 0.9 "
+      "(`atp-a.csv`, column `k_safe`); the supervision limits are a little earlier than in the runs before N2, for example the EB of `spad_sbfail` came at 2,388 m instead of 2,414 m. All runs were repeated with it.")
     w("- The DMI row (brief 4.1, M6) is a manual check: no script can judge a browser page. See the M4 browser test in the README.")
     w("- The single-fault runs are launched with `start_dev.sh` and the script restarts what it kills; only the fault campaign runs under SLM "
       "(`SUPERVISOR=slm`, the default of `scripts/fault_campaign.sh`); the same campaign with the script as supervisor (`SUPERVISOR=script`) is kept as run `campaign_script`. `scripts/rk_launch_compare.sh` shows that SLM starts the same processes with the same "
