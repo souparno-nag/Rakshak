@@ -262,7 +262,7 @@ command is applied; (3) the target's `sh` cannot use `|` in a `${var%%pattern}`,
 | What | Result |
 |---|---|
 | `slm` on the VM | from the SDP, runs unchanged; its libraries are already in the image |
-| SLM against `start_dev.sh` (`scripts/rk_launch_compare.sh`) | all 7 processes: identical priority, policy, uid, gid, runmask and abilities (the CONNECTION ability on `inputd` only); started in the order braked, simd, trackd, atp A, atp B, inputd, telemd |
+| SLM against `start_dev.sh` (`scripts/rk_launch_compare.sh`) | all 7 processes: identical priority, policy, uid, gid, runmask and abilities (the CONNECTION ability on `inputd` only); started in the order braked, simd, trackd, atp A, atp B, inputd, telemd. With N2 there are 8: `advisord` (uid 1002, 8 RR, CPU 0) is last, and the comparison was repeated and is identical |
 | Campaign under SLM, the script restarts nothing | `kill atp-a` and `kill atp-b`: 20 of 20 detected the same frame, 20 of 20 started again by SLM (new pid, alive), 20 of 20 released again by the pilot's ACK. Stall and corrupt: 40 of 40 within 2 frames, as before |
 | Campaign under SLM, `kill inputd` and `kill braked` | **PASS**, "masked by SLM restart (~2 ms) — safety property verified", by the owner's rule (a spec correction of 12 Dec 2026), proved for each of the 20 injections from a trace of `braked`'s output and the frame ring (`faultctl trace`, tables in `docs/RESULTS.md`). `kill inputd`: 0 of 10 latched, in all 10 the frame sequence has no gap in k (every step 1, CRC good) and `braked` stayed in RUN with its latch counters unchanged; the longest interval between two frames was 104 ms (150 ms is the INPUT_LOST threshold). `kill braked`: in all 10 the new `braked` started EB_LATCHED / INIT with EB applied, stayed latched, and went to RUN only after the pilot's ACK counter went up (14 to 16 frames after the restart); none came up in RUN. The script-supervised campaign (all 80 latched within the bounds) is kept as run `campaign_script` |
 
@@ -278,6 +278,22 @@ command is applied; (3) the target's `sh` cannot use `|` in a `${var%%pattern}`,
 | Passing S3 | at 16.7 km/h in ON_SIGHT: no TRIP, not counted as a SPAD |
 | Peer target | TARGET_PEER, EOA 6,230 m (B's rear 6,300 - 20 - 50); SB at 6,209 m at 11.3 km/h, held to standstill |
 | Stop | **6,223.0 m**: 7.0 m before the EOA, **77.0 m** from B's rear (limit: more than 20 m); SPADs 0, EB 0, latches 0 |
+
+#### N2 results (VM, 13 Dec 2026; scenario `adhesion_ai`; metres; the table is in `docs/RESULTS.md` and the raw logs in `docs/runs/adhesion_ai_*/`)
+
+The `spad` approach to a red S2 (3,000 m) on slippery rail (adhesion factor 0.75 on the true brakes, rain, inattentive pilot), run once with `advisord` stopped and once with it running; then the same with the service brake failed. Stop position is relative to the EOA (negative = short of the signal).
+
+| Run | Advisor | Stop vs EOA | K_safe used | First I / W / SB / EB | Wheel-slide events |
+|---|---|---|---|---|---|
+| service brake works | stopped | **-22.0 m** | 0.90 | 1,994 / 2,238 / 2,282 / 2,660 | 27 |
+| service brake works | running | **-26.0 m** | 0.73 (p 0.84) | 1,927 / 2,150 / 2,183 / no EB | 0 |
+| service brake failed | stopped | **-7.5 m** | 0.90 | 1,994 / 2,238 / 2,282 / 2,429 | 37 |
+| service brake failed | running | **-122.3 m** | 0.73, 0.70 once slides are seen | 1,927 / 2,150 / 2,183 / 2,334 | 37 |
+
+- **With the advisor, the train stops before S2 in both runs, as required.** With the service brake working it needs no EB at all: the first SB comes 99 m earlier (2,183 m against 2,282 m) and the train stops with the SB alone. With the service brake failed the EB comes 95 m earlier and the stop is 115 m further from the signal.
+- **Without the advisor the train did not overrun.** The brief expects the "off" run to stop past S2 (the reference model gives +24 m, and +67 m with the service brake failed). It did not: it stopped 22.0 m and 7.5 m short. The simulated train reaches only about 97 km/h before S2 (the model assumes 110), so it has less to lose; the margin without the advisor is thin (7.5 m with the service brake failed) but it is not an overrun. Nothing was tuned to make it overrun, and the result is recorded as it came out.
+- **Tighten-only is proved, not assumed.** `test_atp` group 16 (host and VM): 220 combinations of advice (NaN, both infinities, negative values, values above 0.9, single flipped bits) and age (future, fresh, 5 s, stale): K_safe is always in [0.5, 0.9], advice older than 5 s or from the future is ignored, and EBI, SBI, W, P, I and the permitted speed are never later than without advice. On the VM, `faultctl kill advisord` makes the channels fall back from 0.73 to 0.90 in 5 s (advice age 5.15 s), and SLM starts `advisord` again with the sequence number continuing.
+- **The model.** `tools/train_advisor.py`: logistic regression on synthetic data (rain, wheel-slide events per km, recent brake demand), 90.5% accuracy on its training set and 91.4% held out (always guessing the common class: 57.1%); `make host-test` checks that `coeffs.h` is what the script writes. Weights are constrained to be non-negative, which dropped the brake-demand feature (`docs/ARCHITECTURE.md`, N2).
 
 ### Target directory
 

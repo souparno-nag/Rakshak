@@ -1,0 +1,7 @@
+braked: state=RUN applied=NONE reason=- heartbeat=17880 last_eval_k=3572 latest_k=3573
+latches by reason: INIT=0 MISMATCH=0 TIMEOUT=0 CHANNEL_LOST=0 INPUT_LOST=0 BAD_VOTE=0
+events (oldest first):
+  mono=76976.571 s k=0 reason=INIT channel=-1
+  mono=76976.681 s k=0 reason=- channel=0
+  mono=76976.683 s k=0 reason=- channel=1
+  mono=76979.092 s k=48 reason=- channel=-1

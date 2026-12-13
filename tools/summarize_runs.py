@@ -285,7 +285,7 @@ def exp_adhesion(variant, sibling):
         o = over_eoa(r)
         sib = Run(os.path.dirname(r.dir), sibling)
         sbf = adh_facts(sib) if sib.present else None
-        checks = [("ended at standstill", r.end == "standstill_at_target"), ("wheel slides happened (the plant slid)", (b["slides"] or 0) > 0), ("no SPAD", r.spads == 0)]
+        checks = [("ended at standstill", r.end == "standstill_at_target"), ("wheel slides happened whenever the EB was used (at f_adh 0.75 only the EB slides: its demand is above the limit, the SB's is not)", r.first("EB") is None or (b["slides"] or 0) > 0), ("no SPAD", r.spads == 0)]
         sbfail = "sbfail" in variant
         if on:
             checks += [("advisord published advice", b["n_adv"] > 5),

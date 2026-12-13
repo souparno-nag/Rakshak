@@ -1,0 +1,3 @@
+run=adhesion_ai_sbfail_off
+scenario=adhesion_ai_sbfail
+description=f_adh 0.75, rain, service brake failed, advisord not running

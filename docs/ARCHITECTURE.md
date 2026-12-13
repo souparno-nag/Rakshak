@@ -246,7 +246,7 @@ or future-dated advice is ignored, and EBI, SBI, W, P, I and the permitted speed
 
 `config/rakshak-slm.xml` is checked against the QNX 8.0 `slm` reference (SDP docs, utilities, `slm`), not written from memory. It starts the same seven
 processes as `start_dev.sh`; `scripts/rk_launch_compare.sh` starts the system both ways and compares `pidin` (priority and policy, uid, gid, runmask, abilities):
-identical for all seven, and under SLM the pids follow the order braked, simd, trackd, atp A, atp B, inputd, telemd.
+identical for all seven (eight with `advisord` from N2, which comes last and was compared the same way), and under SLM the pids follow the order braked, simd, trackd, atp A, atp B, inputd, telemd, advisord.
 
 | `on` option in `rk_launch.sh` | SLM element |
 |---|---|

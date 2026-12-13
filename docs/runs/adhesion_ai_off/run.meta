@@ -1,0 +1,3 @@
+run=adhesion_ai_off
+scenario=adhesion_ai
+description=f_adh 0.75, rain, advisord not running (K_safe 0.9)

@@ -1,0 +1,2 @@
+scenario,end_reason,sim_time_s,stop_pos_m,eoa_m,margin_to_eoa_m,max_speed_kmh,first_I_m,first_W_m,first_SB_m,first_EB_m,spads,latches
+adhesion_ai,standstill_at_target,165.5,2978.0,3000,22.0,97.3,1994.2,2237.6,2282.0,2660.3,0,0
