@@ -1,0 +1,14 @@
+# Rakshak security policy (N5, brief 13.6). Language checked against the QNX 8.0 System Security Guide
+# ("Security policy language"); compile on the host:  secpolcompile -o secpol.bin config/secpol/rakshak.pol
+type braked_t;
+type atp_t;
+type input_t;
+type sim_t;
+type telem_t;
+type advisor_t;
+
+allow_attach braked_t /dev/rakshak/brake;
+allow_attach braked_t /dev/rakshak/brake-status;
+allow atp_t   braked_t : channel connect;   # only the ATP channels vote
+allow telem_t braked_t : channel connect;   # status reads
+allow input_t atp_t    : channel connect;   # frame pulses
