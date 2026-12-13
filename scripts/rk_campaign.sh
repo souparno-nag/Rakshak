@@ -51,11 +51,11 @@ for spec in "kill atp-a:atp-a" "kill atp-b:atp-b" "stall atp-a 2:" "stall atp-b 
             if [ "$SUP" = script ]; then
                 $R/bin/restart.sh $again >/dev/null; by=script
             fi
-            # Did it come back (a new pid in the pid file, and that process alive)? Under slm nobody but slm can have done it.
+            # Did it come back (a new pid in the pid file, and that process alive: pidin, not kill -0, which the security policy refuses the operator)? Under slm nobody but slm can have done it.
             w=0
             while [ $w -lt 10 ]; do
                 p=$(pid_of $again)
-                if [ -n "$p" ] && [ "$p" != "$old" ] && kill -0 $p 2>/dev/null; then new=$p; break; fi
+                if [ -n "$p" ] && [ "$p" != "$old" ] && [ -n "$(pidin -p $p -F %a 2>/dev/null | sed 1d)" ]; then new=$p; break; fi
                 sleep 1; w=$((w+1))
             done
             [ "$new" = - ] && by=none
