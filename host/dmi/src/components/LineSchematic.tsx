@@ -1,3 +1,4 @@
+import { peerTarget } from "../derive";
 import type { Hello, Tick } from "../protocol";
 import { colour, font } from "../tokens";
 import { fmtKmh } from "../units";
@@ -12,6 +13,7 @@ export function LineSchematic({ hello, tick }: { hello: Hello | null; tick: Tick
   const x = (m: number): number => X0 + (m / len) * (X1 - X0);
   const TY = 134;                            // track line
   const a = tick?.trainA, b = tick?.trainB;
+  const peer = peerTarget(tick);             // N1: the end of authority behind a train ahead
   return (
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Line schematic" style={{ width: "100%", maxHeight: "22vh" }}>
       {/* speed profile band */}
@@ -59,6 +61,12 @@ export function LineSchematic({ hello, tick }: { hello: Hello | null; tick: Tick
         <g>
           <rect x={x(b.rear)} y={TY - 14} width={Math.max(4, x(b.front) - x(b.rear))} height={12} fill={colour.trainB} />
           <text x={x(b.front) + (b.dir >= 0 ? 6 : -6)} y={TY - 8} fill={colour.trainB} fontSize={font.small} fontWeight={font.weightBold} textAnchor={b.dir >= 0 ? "start" : "end"} dominantBaseline="central">B {b.dir >= 0 ? "▶" : "◀"} {fmtKmh(b.v)}</text>
+        </g>
+      )}
+      {peer && (
+        <g>
+          <line x1={x(peer.eoa)} x2={x(peer.eoa)} y1={TY - 30} y2={TY + 6} stroke={colour.target} strokeWidth={3} />
+          <text x={x(peer.eoa)} y={TY - 34} fill={colour.target} fontSize={font.tiny} fontWeight={font.weightBold} textAnchor="middle">EOA (B)</text>
         </g>
       )}
       {a && (

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { banners, brakeShown, mrspSteps, nextSignal, primaryChannel } from "./derive";
+import { banners, brakeShown, mrspSteps, nextSignal, peerTarget, primaryChannel, targetLabel } from "./derive";
 import type { Channel, EventMsg, Hello, Tick } from "./protocol";
 
 const hello = {
@@ -60,4 +60,26 @@ test("brake badge", () => {
   expect(brakeShown(tick()).level).toBe("none");
   expect(brakeShown(tick({ braked: { ...tick().braked!, applied: "SB" } })).text).toBe("RAKSHAK SB");
   expect(brakeShown(tick({ braked: { ...tick().braked!, state: "EB_LATCHED" } })).level).toBe("eb");
+});
+
+test("the target label says what the train has to stop for: a signal, a speed drop, the end of the line or a train ahead (N1)", () => {
+  expect(targetLabel(hello, ch())).toBe("STOP at S2");
+  expect(targetLabel(hello, ch({ tgt: { kind: "SPEED", id: 0, pos: 4200, svl: 4200, v: 20.8 } }))).toBe("75 km/h");
+  expect(targetLabel(hello, ch({ tgt: { kind: "END", id: 6, pos: 11900, svl: 11950, v: 0 } }))).toBe("END OF LINE");
+  expect(targetLabel(hello, ch({ tgt: { kind: "PEER", id: 2, pos: 6230, svl: 6280, v: 0 } }))).toBe("STOP: TRAIN AHEAD");
+  expect(targetLabel(hello, ch({ tgt: { kind: "NONE", id: 0, pos: 0, svl: 0, v: 0 } }))).toBe("NONE");
+  expect(targetLabel(hello, null)).toBe("NONE");
+});
+
+test("the peer target is the active target only when channel A reports kind PEER", () => {
+  const peer = ch({ tgt: { kind: "PEER", id: 2, pos: 6230, svl: 6280, v: 0 } });
+  expect(peerTarget(tick({ atp: { A: peer, B: ch() } }))).toEqual({ eoa: 6230, svl: 6280 });
+  expect(peerTarget(tick())).toBeNull();
+  expect(peerTarget(null)).toBeNull();
+});
+
+test("ON SIGHT shows a caution banner with the 15 km/h limit", () => {
+  const t = tick({ atp: { A: ch({ mode: "ON_SIGHT", mode_i: 4 }), B: ch({ mode: "ON_SIGHT", mode_i: 4 }) } });
+  expect(banners(hello, t, [])).toEqual([{ level: "info", text: "ON SIGHT: 15 km/h at most. Be ready to stop short of anything on the line." }]);
+  expect(banners(hello, tick(), [])).toEqual([]);
 });

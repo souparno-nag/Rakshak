@@ -103,7 +103,7 @@ export function PlanningArea({ hello, tick, curve, pos, dim }: PlanningAreaProps
       {tgt != null && inView(tgt) && (
         <g>
           <line x1={PX0} x2={PX1} y1={y(tgt)} y2={y(tgt)} stroke={colour.target} strokeWidth={3} />
-          <text x={PX1 - 4} y={y(tgt) - 6} fill={colour.target} fontSize={font.small} fontWeight={font.weightBold} textAnchor="end">{curve!.tgt_kind === 2 ? `${fmtKmh(curve!.tgt_v)} km/h` : "STOP"}</text>
+          <text x={PX1 - 4} y={y(tgt) - 6} fill={colour.target} fontSize={font.small} fontWeight={font.weightBold} textAnchor="end">{curve!.tgt_kind === 2 ? `${fmtKmh(curve!.tgt_v)} km/h` : curve!.tgt_kind === 3 ? "STOP: TRAIN" : "STOP"}</text>
         </g>
       )}
       <polygon points={`${PX0 - 12},${Y0 + 6} ${PX0},${Y0 - 8} ${PX0 + 12},${Y0 + 6}`} fill={colour.text} />

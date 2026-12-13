@@ -67,7 +67,7 @@ export function DistanceSpeedGraph({ hello, tick, curve, curveAll, history, mark
       {tgt != null && inX(tgt) && (
         <g>
           <line x1={x(tgt)} x2={x(tgt)} y1={T} y2={H - B} stroke={colour.target} strokeWidth={2} strokeDasharray="2 4" />
-          <text x={x(tgt) + 4} y={T + 12} fill={colour.target} fontSize={font.small} fontWeight={font.weightBold}>{curve!.tgt_kind === 2 ? "SPEED TARGET" : "EOA"}</text>
+          <text x={x(tgt) + 4} y={T + 12} fill={colour.target} fontSize={font.small} fontWeight={font.weightBold}>{curve!.tgt_kind === 2 ? "SPEED TARGET" : curve!.tgt_kind === 3 ? "EOA (TRAIN AHEAD)" : "EOA"}</text>
         </g>
       )}
       {trace && <polyline points={trace} fill="none" stroke={colour.trace} strokeWidth={2.5} />}

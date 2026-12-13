@@ -28,6 +28,24 @@ export function nextSignal(hello: Hello | null, tick: Tick | null, pos: number):
   return { id: sig.id, name: sig.name, pos: sig.pos, dist: sig.pos - pos, aspect: a?.aspect ?? "UNKNOWN", aspect_i: a?.aspect_i ?? 0 };
 }
 
+/* What the target bar says: the thing the train has to stop or slow down for. The peer target (N1) is the EOA behind a train ahead. */
+export function targetLabel(hello: Hello | null, ch: Channel | null): string {
+  if (!ch || ch.tgt.kind === "NONE") return "NONE";
+  switch (ch.tgt.kind) {
+    case "EOA": return `STOP at ${hello?.track.signals.find((s) => s.id === ch.tgt.id)?.name ?? "signal"}`;
+    case "SPEED": return `${(ch.tgt.v * 3.6).toFixed(0)} km/h`;
+    case "END": return "END OF LINE";
+    case "PEER": return "STOP: TRAIN AHEAD";
+    default: return "TRAIN AHEAD";
+  }
+}
+
+/* The end of authority behind a train ahead (rear - 20 m - 50 m) and its SvL, when the peer is the active target; else null. */
+export function peerTarget(tick: Tick | null): { eoa: number; svl: number } | null {
+  const p = primaryChannel(tick);
+  return p && p.ch.tgt.kind === "PEER" ? { eoa: p.ch.tgt.pos, svl: p.ch.tgt.svl } : null;
+}
+
 export interface Step { from: number; to: number; v: number }
 
 /* Speed-restriction steps over [from, to]: the static profile with the active TSRs of the radio message laid over it. */
@@ -91,6 +109,7 @@ export function banners(hello: Hello | null, tick: Tick | null, events: EventMsg
     if (p.ch.cmd === "EB") out.push({ level: "danger", text: `RAKSHAK EMERGENCY BRAKE: ${reasonText(p.ch, names) || "supervision"}` });
     else if (p.ch.cmd === "SB") out.push({ level: "warn", text: `RAKSHAK SERVICE BRAKE: ${reasonText(p.ch, names) || "supervision"}` });
     if (p.ch.release_req && p.ch.cmd !== "NONE") out.push({ level: "info", text: "Stopped: press ACK to release" });
+    if (p.ch.mode === "ON_SIGHT") out.push({ level: "info", text: "ON SIGHT: 15 km/h at most. Be ready to stop short of anything on the line." });
   }
   if (tick.atp.A && tick.age.a > STALE_S) out.push({ level: "danger", text: `CHANNEL A NOT UPDATING (${tick.age.a.toFixed(1)} s)` });
   if (tick.atp.B && tick.age.b > STALE_S) out.push({ level: "danger", text: `CHANNEL B NOT UPDATING (${tick.age.b.toFixed(1)} s)` });

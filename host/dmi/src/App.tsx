@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { banners, brakeShown, nextSignal, primaryChannel } from "./derive";
+import { banners, brakeShown, nextSignal, primaryChannel, targetLabel } from "./derive";
 import { setMuted, muted } from "./chime";
 import { getStore, useChime, useHeldStatus, useNow, useTelemetry } from "./hooks";
 import type { Command } from "./protocol";
@@ -32,11 +32,7 @@ export function App() {
   const pos = ch?.pos_est ?? tick?.trainA?.front ?? 0;
   const vEst = ch?.v_est ?? (tick?.trainA ? (tick.trainA.v_tacho_a + tick.trainA.v_tacho_b) / 2 : 0);
   const next = nextSignal(hello, tick, pos);
-  const tgtSig = ch && ch.tgt.kind === "EOA" ? hello?.track.signals.find((s) => s.id === ch.tgt.id) : undefined;
-  const tgtLabel = !ch || ch.tgt.kind === "NONE" ? "NONE"
-    : ch.tgt.kind === "EOA" ? `STOP at ${tgtSig?.name ?? "signal"}`
-    : ch.tgt.kind === "SPEED" ? `${(ch.tgt.v * 3.6).toFixed(0)} km/h`
-    : ch.tgt.kind === "END" ? "END OF LINE" : "TRAIN AHEAD";
+  const tgtLabel = targetLabel(hello, ch);
   const hasTarget = !!ch && ch.tgt.kind !== "NONE";
 
   return (
