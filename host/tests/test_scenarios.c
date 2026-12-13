@@ -29,6 +29,11 @@ static int g_fail, g_checks;
     } while (0)
 
 typedef struct {
+    double first_stop_m;              /* where the train first came to a standstill (rear_end: before S3) */
+    double v_first_os_sb_kmh;         /* speed at the first SB command in ON_SIGHT, -1 = none */
+    double max_os_kmh;                /* highest speed in ON_SIGHT */
+    int    on_sight_cycles;
+    double gap_m;                     /* B's rear minus A's front at the end (N1), 0 without B */
     double stop_m, eoa_m, max_kmh, v_at_4200_kmh;
     double first_i, first_w, first_sb, first_eb;      /* positions, -1 = never */
     double first_sb_t, last_sb_t;
@@ -49,7 +54,7 @@ static void aspects(const rk_scenario_t *sc, int asp[RK_L1_N_SIG])
 {
     asp[RK_L1_N_SIG - 1] = RK_ASPECT_RED;
     for (int i = RK_L1_N_SIG - 2; i >= 0; i--) {
-        if (sc->forced_aspect[i] != 0) { asp[i] = sc->forced_aspect[i]; }
+        if (sc->forced_aspect[i] != 0) { asp[i] = rk_forced_aspect(sc->forced_aspect[i]); }
         else if (asp[i + 1] == RK_ASPECT_RED || asp[i + 1] == RK_ASPECT_UNKNOWN) { asp[i] = RK_ASPECT_YELLOW; }
         else if (asp[i + 1] == RK_ASPECT_YELLOW) { asp[i] = RK_ASPECT_DYELLOW; }
         else { asp[i] = RK_ASPECT_GREEN; }
@@ -63,6 +68,7 @@ static result_t run_scenario(const char *name)
     memset(&r, 0, sizeof r);
     r.first_i = r.first_w = r.first_sb = r.first_eb = -1;
     r.first_sb_t = r.last_sb_t = -1;
+    r.first_stop_m = r.v_first_os_sb_kmh = -1;
     if (sc == NULL) { CHECK(0, "unknown scenario %s", name); return r; }
     rng = 88172645463325252ull + sc->seed;
     tw_init(&W, sc->start_tag, rk_l1_tag_pos[sc->start_tag], 0.0);
@@ -73,8 +79,16 @@ static result_t run_scenario(const char *name)
     aspects(sc, asp);
     memcpy(W.aspect, asp, sizeof asp);
     r.eoa_m = rk_l1_sig_pos[RK_L1_N_SIG - 1];
+    double pilot_eoa_m = r.eoa_m;   /* what the pilot knows: the first forced danger signal ahead, else S6 */
     for (int i = 0; i < RK_L1_N_SIG; i++) {
-        if (rk_l1_sig_pos[i] > W.x && sc->forced_aspect[i] == RK_ASPECT_RED) { r.eoa_m = rk_l1_sig_pos[i]; break; }
+        if (rk_l1_sig_pos[i] > W.x && rk_forced_is_danger(sc->forced_aspect[i])) { pilot_eoa_m = r.eoa_m = rk_l1_sig_pos[i]; break; }
+    }
+    double b_rear = sc->b_front_m - sc->b_len_m;
+    if (sc->b_present) {   /* train B stands ahead: it is in every radio message (trackd, 1 Hz) and the run's final target is the peer EOA */
+        rk_peer_t *p = &W.peer[0];
+        memset(p, 0, sizeof *p);
+        p->id = 2; p->valid = 1; p->dir = sc->b_dir; p->front_m = sc->b_front_m; p->rear_m = b_rear; p->v_mps = sc->b_v_mps;
+        r.eoa_m = b_rear - RK_PEER_MARGIN_M - RK_SVL_OFFSET;
     }
     rk_frame_t f0;
     tw_next_frame(&W, &f0);
@@ -83,7 +97,7 @@ static result_t run_scenario(const char *name)
 
     rk_pilot_out_t po;
     memset(&po, 0, sizeof po);
-    rk_pilot_in_t pin = { sc->pilot, 0, W.x, 1, 0, 0, 0.0, 0, r.eoa_m };
+    rk_pilot_in_t pin = { sc->pilot, 0, W.x, 1, 0, 0, 0.0, 0, pilot_eoa_m, 0.0, 0 };
     double standstill_s = 0, last_ack_s = -100;
     int ever_moved = 0, stopped_once = 0;
     uint32_t sig_passed = 0;
@@ -112,9 +126,16 @@ static result_t run_scenario(const char *name)
         int need_ack = W.brake_state == RK_BRK_EB_LATCHED || v.mode == RK_MODE_STANDBY || v.mode == RK_MODE_TRIP || v.cmd != RK_CMD_NONE;
         if (sc->pilot != RK_PILOT_MANUAL && need_ack && standstill_s >= 2.0 && t - last_ack_s >= 3.0) { W.ack_seq++; last_ack_s = t; }
         if (stopped_once && W.v > 1.0) { r.restarted_after_stop = 1; }
-        if (ever_moved && W.v == 0.0) { stopped_once = 1; }
+        if (ever_moved && W.v == 0.0) { stopped_once = 1; if (r.first_stop_m < 0) { r.first_stop_m = W.x; } }
+        if (v.mode == RK_MODE_ON_SIGHT) {
+            r.on_sight_cycles++;
+            if (W.v / KMH > r.max_os_kmh) { r.max_os_kmh = W.v / KMH; }
+            if (r.v_first_os_sb_kmh < 0 && v.cmd == RK_CMD_SB) { r.v_first_os_sb_kmh = W.v / KMH; }
+        }
 
         pin.model = sc->pilot;
+        pin.standstill_s = standstill_s;
+        if (rk_pilot_wants_override(&pin)) { W.override_seq++; pin.overridden = 1; }   /* AGGRESSIVE (N1), as simd */
         pin.v_mps = W.v;
         pin.front_m = W.x;
         pin.vperm_valid = 1;
@@ -122,7 +143,7 @@ static result_t run_scenario(const char *name)
         pin.atp_status = (int)v.status;
         rk_pilot_step(&pin, &po);
         if (sc->pilot != RK_PILOT_MANUAL && W.v == 0.0 && W.brake_state == RK_BRK_EB_LATCHED) { po.notch = 0; }
-        if ((sc->pilot == RK_PILOT_OBEY || sc->pilot == RK_PILOT_AGGRESSIVE) && W.applied != RK_CMD_NONE) { po.notch = 0; }   /* as simd */
+        if (rk_pilot_obeys(&pin) && W.applied != RK_CMD_NONE) { po.notch = 0; }   /* as simd */
         W.pilot_notch = po.notch;
         W.pilot_handle = po.handle;
 
@@ -140,7 +161,8 @@ static result_t run_scenario(const char *name)
         for (int i = 0; i < RK_L1_N_SIG; i++) {
             if (!(sig_passed & (1u << i)) && rk_l1_sig_pos[i] > prev_x && rk_l1_sig_pos[i] <= W.x) {
                 sig_passed |= 1u << i;
-                if (asp[i] == RK_ASPECT_RED) { r.spads++; }
+                /* a SPAD is passing a danger signal without authority: OVERRIDE (ON_SIGHT) is the authority */
+                if ((asp[i] == RK_ASPECT_RED || asp[i] == RK_ASPECT_UNKNOWN) && v.mode != RK_MODE_ON_SIGHT) { r.spads++; }
             }
         }
         if (getenv("TRACE") && strcmp(name, getenv("TRACE")) == 0 && (W.k % 20) == 0 && W.x > atof(getenv("TRACE_FROM") ? getenv("TRACE_FROM") : "0"))
@@ -151,6 +173,7 @@ static result_t run_scenario(const char *name)
         if (W.x >= RK_L1_LENGTH_M || (ever_moved && standstill_s > 10.0 && W.x >= r.eoa_m - 300.0)) { break; }
     }
     r.stop_m = W.x;
+    r.gap_m = sc->b_present ? b_rear - W.x : 0.0;
     printf("  %-16s end t=%.0fs stop %.1f m (EOA %.0f, margin %.1f) max %.1f km/h | I %.0f W %.0f SB %.0f EB %.0f | SB %d EB %d cycles, spads %d\n", name,
            r.end_t, r.stop_m, r.eoa_m, r.eoa_m - r.stop_m, r.max_kmh, r.first_i, r.first_w, r.first_sb, r.first_eb, r.sb_cycles, r.eb_cycles, r.spads);
     return r;
@@ -184,6 +207,18 @@ int main(void)
     result_t rl = run_scenario("radio_loss");
     CHECK(rl.first_sb_t >= 64.0 && rl.first_sb_t <= 70.0, "radio_loss: SB from about t=66 s (%.1f)", rl.first_sb_t);
     CHECK(rl.restarted_after_stop && rl.stop_m < rl.eoa_m && rl.spads == 0, "radio_loss: stops, continues after the ACK, stops before S3 (%.1f m)", rl.stop_m);
+
+    result_t re = run_scenario("rear_end");
+    printf("    rear_end: first stop %.1f m (S3 at 6,000), ON_SIGHT for %.0f s, max %.1f km/h in ON_SIGHT, first SB there at %.1f km/h, final stop %.1f m, gap to B's rear %.1f m\n",
+           re.first_stop_m, re.on_sight_cycles * RK_T_CYCLE_S, re.max_os_kmh, re.v_first_os_sb_kmh, re.stop_m, re.gap_m);
+    CHECK(re.first_stop_m > 5900.0 && re.first_stop_m < 6000.0, "rear_end: the train first stops before S3 (%.1f m)", re.first_stop_m);
+    CHECK(re.on_sight_cycles > 0, "rear_end: OVERRIDE gives ON_SIGHT");
+    CHECK(re.v_first_os_sb_kmh >= 20.0 && re.v_first_os_sb_kmh <= 22.0, "rear_end: the first overspeed SB comes at about 20.5 km/h (%.1f)", re.v_first_os_sb_kmh);
+    CHECK(re.max_os_kmh < 22.5, "rear_end: no EB band reached in ON_SIGHT (max %.1f km/h)", re.max_os_kmh);
+    CHECK(re.first_eb < 0 && re.eb_cycles == 0, "rear_end: no EB");
+    CHECK(re.stop_m > 6000.0 && re.stop_m < re.eoa_m, "rear_end: passes S3 under OVERRIDE and stops before 6,230 m (%.1f)", re.stop_m);
+    CHECK(re.gap_m > RK_PEER_MARGIN_M, "rear_end: gap to B's rear above 20 m (%.1f)", re.gap_m);
+    CHECK(re.spads == 0, "rear_end: no SPAD (%d)", re.spads);
 
     printf("%d checks, %d failures\n%s\n", g_checks, g_fail, g_fail == 0 ? "PASS" : "FAIL");
     return g_fail == 0 ? 0 : 1;

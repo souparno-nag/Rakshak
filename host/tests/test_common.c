@@ -240,6 +240,16 @@ static void test_scenarios(void)
     expect(s && s->pilot == RK_PILOT_HOLD && s->forced_aspect[0] == RK_ASPECT_RED, "campaign: HOLD, S1 forced RED");
     s = rk_scenario_find("radio_loss");
     expect(s && s->pilot == RK_PILOT_OBEY && s->forced_aspect[2] == RK_ASPECT_RED && s->radio_off_from_s == 60.0 && s->radio_off_to_s == 80.0, "radio_loss: S3 RED, radio off 60-80 s");
+    s = rk_scenario_find("rear_end");
+    expect(s && s->pilot == RK_PILOT_AGGRESSIVE && s->start_tag == 6 && s->forced_aspect[2] == RK_FORCE_UNKNOWN && s->forced_aspect[1] == 0,
+           "rear_end: AGGRESSIVE, starts on the 5,000 m tag, S3 forced UNKNOWN");
+    expect(s && s->b_present && s->b_dir == 1 && s->b_front_m == 6700.0 && s->b_len_m == 400.0 && s->b_v_mps == 0.0,
+           "rear_end: train B stands, same direction, front 6,700 m, length 400 m");
+    expect(rk_forced_aspect(RK_FORCE_UNKNOWN) == RK_ASPECT_UNKNOWN && rk_forced_aspect(RK_ASPECT_RED) == RK_ASPECT_RED && rk_forced_is_danger(RK_FORCE_UNKNOWN)
+               && rk_forced_is_danger(RK_ASPECT_RED) && !rk_forced_is_danger(0) && !rk_forced_is_danger(RK_ASPECT_GREEN),
+           "forced aspects: UNKNOWN and RED are danger, 0 is automatic");
+    s = rk_scenario_find("spad");
+    expect(s && !s->b_present, "scenarios without B have no train B");
     expect(rk_scenario_index(rk_scenario_find("base")) >= 0, "scenario index");
 }
 

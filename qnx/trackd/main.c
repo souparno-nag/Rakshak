@@ -34,7 +34,7 @@ static void compute_aspects(const rk_scenario_t *sc, const int occupied[RK_L1_N_
     asp[RK_L1_N_SIG - 1] = RK_ASPECT_RED;   /* the end of the line is always RED */
     for (int i = RK_L1_N_SIG - 2; i >= 0; i--) {
         if (sc->forced_aspect[i] != 0) {
-            asp[i] = sc->forced_aspect[i];
+            asp[i] = rk_forced_aspect(sc->forced_aspect[i]);   /* RK_FORCE_UNKNOWN is a defective signal: aspect UNKNOWN (counts as danger) */
         } else if (occupied[i]) {
             asp[i] = RK_ASPECT_RED;
         } else if (asp[i + 1] == RK_ASPECT_RED || asp[i + 1] == RK_ASPECT_UNKNOWN) {
@@ -89,7 +89,7 @@ int main(int argc, char **argv)
     }
     rk_radio_shm_t *radio = rshm.p;
     rk_sl_writer_init(&radio->sl);
-    FILE *csv = rk_csv_open("trackd.csv", "sim_t_s,radio_seq,S1,S2,S3,S4,S5,S6,radio_off", 1);
+    FILE *csv = rk_csv_open("trackd.csv", "sim_t_s,radio_seq,S1,S2,S3,S4,S5,S6,radio_off,B_rear_m,B_front_m", 1);
 
     rk_shm_t wshm;
     int announced = 0;
@@ -122,6 +122,7 @@ int main(int argc, char **argv)
     double next_pub_s = 0.0;
     int last_off = 0;
     int asp_prev[RK_L1_N_SIG] = { 0 };
+    int peer_logged = 0;
     while (!g_stop) {
         struct _pulse pulse;
         int rcvid = MsgReceive(chid, &pulse, sizeof pulse, NULL);
@@ -177,14 +178,28 @@ int main(int argc, char **argv)
             r.sig[i].id = i + 1;
             r.sig[i].aspect = asp[i];
         }
+        if (w.b_valid) {   /* train B is equipped: it is in the radio message as a peer (N1, N3); train ids: A is 1, B is 2 */
+            r.peer[0].id = 2;
+            r.peer[0].valid = 1;
+            r.peer[0].dir = w.b_dir;
+            r.peer[0].front_m = w.b_front_m;
+            r.peer[0].rear_m = w.b_rear_m;
+            r.peer[0].v_mps = w.b_v_mps;
+            if (!peer_logged) {
+                rk_log(RK_LOG_INFO, "t=%.1f peer B in the radio message: rear %.0f m, front %.0f m, dir %+d, %.1f km/h", t_s, w.b_rear_m, w.b_front_m,
+                       w.b_dir, w.b_v_mps / RK_KMH);
+                peer_logged = 1;
+            }
+        }
         rk_sl_write(&radio->sl, &radio->d, &r, sizeof r);
         if (memcmp(asp, asp_prev, sizeof asp) != 0) {
-            rk_log(RK_LOG_INFO, "t=%.1f aspects S1..S6 = %d %d %d %d %d %d (1 RED, 2 YELLOW, 3 DYELLOW, 4 GREEN)", t_s, asp[0], asp[1], asp[2], asp[3],
+            rk_log(RK_LOG_INFO, "t=%.1f aspects S1..S6 = %d %d %d %d %d %d (0 UNKNOWN, 1 RED, 2 YELLOW, 3 DYELLOW, 4 GREEN)", t_s, asp[0], asp[1], asp[2], asp[3],
                    asp[4], asp[5]);
             memcpy(asp_prev, asp, sizeof asp);
         }
         if (csv != NULL) {
-            fprintf(csv, "%.1f,%u,%d,%d,%d,%d,%d,%d,%d\n", t_s, (unsigned)r.seq, asp[0], asp[1], asp[2], asp[3], asp[4], asp[5], off);
+            fprintf(csv, "%.1f,%u,%d,%d,%d,%d,%d,%d,%d,%.1f,%.1f\n", t_s, (unsigned)r.seq, asp[0], asp[1], asp[2], asp[3], asp[4], asp[5], off,
+                    w.b_valid ? w.b_rear_m : -1.0, w.b_valid ? w.b_front_m : -1.0);
             fflush(csv);
         }
     }

@@ -152,19 +152,35 @@ int main(int argc, char **argv)
     inputs_t in;
     memset(&in, 0, sizeof in);
 
-    double eoa_m = rk_l1_sig_pos[RK_L1_N_SIG - 1];   /* the run's final target: first forced-red signal ahead, else S6 */
+    double eoa_m = rk_l1_sig_pos[RK_L1_N_SIG - 1];   /* first forced-danger (RED or UNKNOWN) signal ahead, else S6: what the pilot knows */
     int eoa_sig = RK_L1_N_SIG - 1;
     for (int i = 0; i < RK_L1_N_SIG; i++) {
-        if (rk_l1_sig_pos[i] > plant.front_m && sc->forced_aspect[i] == RK_ASPECT_RED) {
+        if (rk_l1_sig_pos[i] > plant.front_m && rk_forced_is_danger(sc->forced_aspect[i])) {
             eoa_m = rk_l1_sig_pos[i];
             eoa_sig = i;
             break;
         }
     }
-    int sig_red[RK_L1_N_SIG];            /* aspects simd knows: forced reds, and S6 always red */
-    for (int i = 0; i < RK_L1_N_SIG; i++) {
-        sig_red[i] = sc->forced_aspect[i] == RK_ASPECT_RED || i == RK_L1_N_SIG - 1;
+    /* The run's final target: eoa_m, or with a train B standing ahead (N1) the peer EOA: B's rear - 20 m - 50 m (brief 9.6). */
+    double final_m = eoa_m;
+    char final_name[16];
+    snprintf(final_name, sizeof final_name, "S%d", eoa_sig + 1);
+    if (sc->b_present && sc->b_dir == 1 && sc->b_front_m - sc->b_len_m > plant.front_m) {
+        final_m = sc->b_front_m - sc->b_len_m - RK_PEER_MARGIN_M - RK_SVL_OFFSET;
+        snprintf(final_name, sizeof final_name, "peer B");
     }
+    if (sc->b_present) {   /* train B (display, and trackd's radio peers): it stands (or moves at b_v_mps) */
+        w.b_valid = 1;
+        w.b_dir = sc->b_dir;
+        w.b_front_m = sc->b_front_m;
+        w.b_rear_m = sc->b_front_m - sc->b_len_m;
+        w.b_v_mps = sc->b_v_mps;
+    }
+    int sig_red[RK_L1_N_SIG];            /* aspects simd knows: forced reds and UNKNOWNs, and S6 always red */
+    for (int i = 0; i < RK_L1_N_SIG; i++) {
+        sig_red[i] = rk_forced_is_danger(sc->forced_aspect[i]) || i == RK_L1_N_SIG - 1;
+    }
+    int pilot_overridden = 0;            /* AGGRESSIVE has pressed OVERRIDE (N1) */
 
     uint64_t tick = 0;
     uint64_t hb_prev = 0;
@@ -195,7 +211,7 @@ int main(int argc, char **argv)
         setvbuf(csv, NULL, _IOFBF, 1 << 14);
     }
     int64_t t_start_mono = rk_mono_ns();
-    rk_log(RK_LOG_INFO, "running: front=%.1f m on tag %d, final target S%d at %.0f m", plant.front_m, sc->start_tag, eoa_sig + 1, eoa_m);
+    rk_log(RK_LOG_INFO, "running: front=%.1f m on tag %d, final target %s at %.0f m", plant.front_m, sc->start_tag, final_name, final_m);
 
     while (!g_stop) {
         struct _pulse pulse;
@@ -340,7 +356,13 @@ int main(int argc, char **argv)
         }
 
         /* ---- 3. pilot ---- */
-        rk_pilot_in_t pin = { model, plant.v_mps, plant.front_m, status_ok, v_perm_a, dmi.notch, dmi.handle, a_status, eoa_m };
+        rk_pilot_in_t pin = { model, plant.v_mps, plant.front_m, status_ok, v_perm_a, dmi.notch, dmi.handle, a_status, eoa_m, standstill_s, pilot_overridden };
+        if (rk_pilot_wants_override(&pin)) {   /* AGGRESSIVE (N1): 5 s at the defective signal, then OVERRIDE, once */
+            w.override_seq++;
+            pilot_overridden = pin.overridden = 1;
+            rk_log(RK_LOG_INFO, "t=%.1f pilot presses OVERRIDE (standstill %.1f s, %.1f m before the signal at %.0f m)", t_s, standstill_s,
+                   eoa_m - plant.front_m, eoa_m);
+        }
         rk_pilot_step(&pin, &pout);
         if (model != RK_PILOT_MANUAL && !no_brake && plant.v_mps == 0.0 && brake_state == RK_BRK_EB_LATCHED) {
             pout.notch = 0;   /* standing with the EB latched (mission start, recovery): the pilot waits with the throttle closed */
@@ -348,7 +370,7 @@ int main(int argc, char **argv)
         /* A driver who obeys does not open the throttle while Rakshak's command is still applied: the new permitted speed can reach the
          * pilot a tick before braked drops the command, and the plant would lock the traction out until the throttle is closed
          * (found on the VM in radio_loss: the pilot never closed it again). INATTENTIVE and OVERSPEED keep the throttle up on purpose. */
-        if ((model == RK_PILOT_OBEY || model == RK_PILOT_AGGRESSIVE) && rak_cmd != RK_CMD_NONE) {
+        if (rk_pilot_obeys(&pin) && rak_cmd != RK_CMD_NONE) {
             pout.notch = 0;
         }
         v_target_kmh = pout.v_target_mps / RK_KMH;
@@ -389,9 +411,12 @@ int main(int argc, char **argv)
         for (int i = 0; i < RK_L1_N_SIG; i++) {   /* the front passed a signal */
             if (rk_l1_sig_pos[i] > prev_front && rk_l1_sig_pos[i] <= plant.front_m && !sig_passed[i]) {
                 sig_passed[i] = 1;
-                if (sig_red[i]) {
+                if (sig_red[i] && status_ok && a_mode == RK_MODE_ON_SIGHT) {   /* OVERRIDE is the authority to pass (N1) */
+                    rk_log(RK_LOG_INFO, "t=%.2f front passed %s (danger) under OVERRIDE (ON_SIGHT) at %.1f km/h: not a SPAD", t_s,
+                           rk_l1_sig_name[i], plant.v_mps / RK_KMH);
+                } else if (sig_red[i]) {
                     spads++;
-                    rk_log(RK_LOG_WARN, "t=%.2f SPAD: front passed %s (RED) at %.0f m at %.1f km/h", t_s, rk_l1_sig_name[i],
+                    rk_log(RK_LOG_WARN, "t=%.2f SPAD: front passed %s (RED or UNKNOWN) at %.0f m at %.1f km/h", t_s, rk_l1_sig_name[i],
                            rk_l1_sig_pos[i], plant.v_mps / RK_KMH);
                 } else {
                     rk_log(RK_LOG_INFO, "t=%.2f front passed %s at %.1f km/h", t_s, rk_l1_sig_name[i], plant.v_mps / RK_KMH);
@@ -443,7 +468,7 @@ int main(int argc, char **argv)
             end_reason = "end_of_line";
             break;
         }
-        if (ever_moved && standstill_s > 10.0 && plant.front_m >= eoa_m - 300.0) {
+        if (ever_moved && standstill_s > 10.0 && plant.front_m >= final_m - 300.0) {
             end_reason = "standstill_at_target";
             break;
         }
@@ -459,15 +484,15 @@ int main(int argc, char **argv)
         if (first_w >= 0) { snprintf(fw, sizeof fw, "%.1f", first_w); }
         if (first_sb >= 0) { snprintf(fsb, sizeof fsb, "%.1f", first_sb); }
         if (first_eb >= 0) { snprintf(feb, sizeof feb, "%.1f", first_eb); }
-        fprintf(sum, "%s,%s,%.1f,%.1f,%.0f,%.1f,%.1f,%s,%s,%s,%s,%d,%llu\n", sc->name, end_reason, t_end, plant.front_m, eoa_m,
-                eoa_m - plant.front_m, max_v / RK_KMH, fi, fw, fsb, feb, spads, (unsigned long long)latch_total);
+        fprintf(sum, "%s,%s,%.1f,%.1f,%.0f,%.1f,%.1f,%s,%s,%s,%s,%d,%llu\n", sc->name, end_reason, t_end, plant.front_m, final_m,
+                final_m - plant.front_m, max_v / RK_KMH, fi, fw, fsb, feb, spads, (unsigned long long)latch_total);
         fclose(sum);
     }
-    rk_log(RK_LOG_INFO, "SUMMARY scenario=%s end=%s t=%.1fs stop_pos=%.1f m final_target=S%d@%.0f m margin=%.1f m max_speed=%.1f km/h spads=%d latches=%llu wall=%.1fs",
-           sc->name, end_reason, t_end, plant.front_m, eoa_sig + 1, eoa_m, eoa_m - plant.front_m, max_v / RK_KMH, spads,
+    rk_log(RK_LOG_INFO, "SUMMARY scenario=%s end=%s t=%.1fs stop_pos=%.1f m final_target=%s@%.0f m margin=%.1f m max_speed=%.1f km/h spads=%d latches=%llu wall=%.1fs",
+           sc->name, end_reason, t_end, plant.front_m, final_name, final_m, final_m - plant.front_m, max_v / RK_KMH, spads,
            (unsigned long long)latch_total, (double)(rk_mono_ns() - t_start_mono) / 1e9);
-    printf("simd summary: scenario=%s end=%s sim_time=%.1fs stop_pos=%.1f m (S%d at %.0f m, margin %.1f m) max_speed=%.1f km/h spads=%d\n",
-           sc->name, end_reason, t_end, plant.front_m, eoa_sig + 1, eoa_m, eoa_m - plant.front_m, max_v / RK_KMH, spads);
+    printf("simd summary: scenario=%s end=%s sim_time=%.1fs stop_pos=%.1f m (%s at %.0f m, margin %.1f m) max_speed=%.1f km/h spads=%d\n",
+           sc->name, end_reason, t_end, plant.front_m, final_name, final_m, final_m - plant.front_m, max_v / RK_KMH, spads);
     if (csv != NULL) {
         fclose(csv);
     }

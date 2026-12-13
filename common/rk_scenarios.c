@@ -4,23 +4,27 @@
 
 #define NA (-1.0)
 #define S(n) ((n) - 1)   /* signal number to forced_aspect index */
+#define NO_B 0, 0, 0.0, 0.0, 0.0   /* no train B */
 
 static const rk_scenario_t scenarios[] = {
     /* normal: all automatic, OBEY; no SB or EB; stops before S6 (about 7 min) */
-    { "normal", 0, RK_PILOT_OBEY, { 0 }, NA, NA, NA, 1.0, 0, 900.0, 1u },
+    { "normal", 0, RK_PILOT_OBEY, { 0 }, NA, NA, NA, 1.0, 0, 900.0, 1u, NO_B },
     /* spad: S2 forced RED, INATTENTIVE pilot */
-    { "spad", 0, RK_PILOT_INATTENTIVE, { [S(2)] = RK_ASPECT_RED }, NA, NA, NA, 1.0, 0, 600.0, 1u },
+    { "spad", 0, RK_PILOT_INATTENTIVE, { [S(2)] = RK_ASPECT_RED }, NA, NA, NA, 1.0, 0, 600.0, 1u, NO_B },
     /* spad_sbfail: as spad, service brake fails from t = 0 */
-    { "spad_sbfail", 0, RK_PILOT_INATTENTIVE, { [S(2)] = RK_ASPECT_RED }, 0.0, NA, NA, 1.0, 0, 600.0, 1u },
+    { "spad_sbfail", 0, RK_PILOT_INATTENTIVE, { [S(2)] = RK_ASPECT_RED }, 0.0, NA, NA, 1.0, 0, 600.0, 1u, NO_B },
     /* base: S2 forced RED, OBEY; faults come from the fault scripts (M3, M4) */
-    { "base", 0, RK_PILOT_OBEY, { [S(2)] = RK_ASPECT_RED }, NA, NA, NA, 1.0, 0, 600.0, 1u },
+    { "base", 0, RK_PILOT_OBEY, { [S(2)] = RK_ASPECT_RED }, NA, NA, NA, 1.0, 0, 600.0, 1u, NO_B },
     /* campaign: S1 forced RED, HOLD: the train stays still while faults are injected */
-    { "campaign", 0, RK_PILOT_HOLD, { [S(1)] = RK_ASPECT_RED }, NA, NA, NA, 1.0, 0, 3600.0, 1u },
+    { "campaign", 0, RK_PILOT_HOLD, { [S(1)] = RK_ASPECT_RED }, NA, NA, NA, 1.0, 0, 3600.0, 1u, NO_B },
     /* curve_overspeed: start on the 2,000 m tag (index 2), OVERSPEED holds 110 km/h; SB before the 75 km/h curve at 4,200 m.
      * The run ends at 150 s, well after the curve (it would otherwise go on to S6). */
-    { "curve_overspeed", 2, RK_PILOT_OVERSPEED, { 0 }, NA, NA, NA, 1.0, 0, 150.0, 1u },
+    { "curve_overspeed", 2, RK_PILOT_OVERSPEED, { 0 }, NA, NA, NA, 1.0, 0, 150.0, 1u, NO_B },
     /* radio_loss: S3 forced RED, OBEY, radio off from t = 60 to 80 s */
-    { "radio_loss", 0, RK_PILOT_OBEY, { [S(3)] = RK_ASPECT_RED }, NA, 60.0, 80.0, 1.0, 0, 900.0, 1u },
+    { "radio_loss", 0, RK_PILOT_OBEY, { [S(3)] = RK_ASPECT_RED }, NA, 60.0, 80.0, 1.0, 0, 900.0, 1u, NO_B },
+    /* rear_end (N1): start on the 5,000 m tag (index 6); S3 is defective (UNKNOWN); train B stands at 6,300 to 6,700, same direction;
+     * AGGRESSIVE stops at S3, presses OVERRIDE after 5 s, then aims for 60 km/h. */
+    { "rear_end", 6, RK_PILOT_AGGRESSIVE, { [S(3)] = RK_FORCE_UNKNOWN }, NA, NA, NA, 1.0, 0, 600.0, 1u, 1, +1, 6700.0, 400.0, 0.0 },
 };
 
 int rk_scenario_count(void)
