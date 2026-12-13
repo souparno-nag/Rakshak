@@ -61,10 +61,15 @@ Running on the VM found things that the agent's first version got wrong. They ar
 
 The code has not been reviewed by a safety engineer or by anyone outside the project, and Rakshak is not certified or certifiable as it stands (`docs/SAFETY_NOTES.md`). The tests show that the software does what the tests say on this VM; they do not show the absence of a mistake that the agent and the tests share.
 
+## Provenance of the idea, the brief and the reference model
+
+The project idea was chosen by the owner from AI-assisted brainstorming. The project brief (`docs/PROJECT_BRIEF.md`) and the reference braking model (`tools/curves_ref.py`) were drafted by Claude (Anthropic) in a planning conversation, directed and reviewed by the owner, who made the design decisions.
+The reference model was cross-checked by an independent C port written only from the brief's maths section, which matched all 124 limit vectors of `curves_golden.csv` before implementation began (the owner's account; the port is not part of this repository, so the repository itself cannot show this check).
+The implementation was written with an AI coding agent (Claude Code), milestone by milestone, and verified by the golden vectors, bit-identical channel-state digests on the host and the VM, closed-loop scenario runs and the fault campaign (see "How it was verified").
+
 ## To be confirmed by the project owner
 
 This file only states what can be checked from the repository and from the work of this agent. These facts are not in the repository and the owner should add or correct them before the file is submitted:
 
-- Who wrote `docs/PROJECT_BRIEF.md` and `tools/curves_ref.py` (committed on 10 Dec, before any code) and with which tools. The brief mentions Claude Code and Kiro; this file cannot say whether Kiro was used.
 - Which parts of `host/dmi` (layout, components) were written by hand and which by the agent, beyond the visual design.
 - Any other AI tool used for the video script, the Devpost text or the artwork.
