@@ -294,7 +294,7 @@ each `kill inputd` and `kill braked`): about one line per frame with the frame r
 
 **What is enforced.** Every Rakshak process runs with a security type (`on -T <type>` in `scripts/rk_launch.sh`, the `SLM:type` element in
 `config/rakshak-slm.xml`): `braked_t`, `atp_t` (both channels), `input_t`, `sim_t` (`simd` and `trackd`), `telem_t`, `advisor_t`. The policy says:
-only `braked_t` may attach `/dev/rakshak/brake` and `/dev/rakshak/brake-status` (`allow_attach`); only `atp_t` and `telem_t` may connect to
+only `braked_t` may attach `/dev/rakshak/brake` and `/dev/rakshak/brake-status` (`allow_attach`); only `atp_t` may connect to
 `braked_t`'s channel; only `input_t` may connect to `atp_t`'s channel (frame pulses); each type has the abilities its process needs and no more
 (`input_t` has `connection`, which replaces the `-A connection,allow,nonroot` of the dev launcher). The effect is checked by the `secpol` run
 (`docs/RESULTS.md`, `docs/runs/secpol/secpol.txt`): the same uid 1001, which owns the device, is refused with EPERM as `sim_t`, `input_t`,
@@ -329,15 +329,17 @@ secure image was built from the two files and is what the regression ran on.
    `cat /dev/rakshak/brake-status` from a root shell all open or stat the device, which connects to `braked_t`'s channel; the policy refuses them
    (`channel_connect:braked_t` is not an ability of the login type, deliberately). `rk_launch.sh:rk_wait_brake` now reads the directory with a shell
    glob, `slm` waits for braked's shared memory (`/dev/shmem/rakshak_brake_out`, created just before the device is attached; `atp` retries the brake
-   connection every 100 ms) and the `perm` run does its checks as `telem_t` and `atp_t`. This is the intended result of the policy, not a
+   connection every 100 ms) and the `perm` run does its file-mode checks as `atp_t` (the one type that may connect). This is the intended result of the policy, not a
    side effect. `scripts/m3b_check.sh` (M3b) still does these operator reads and is meant for a target without a policy.
 2. **An open-mode (`secpolgenerate`) image does not enforce anything by default.** On it `sim_t` could open the brake and `secpolgenerate` just recorded
    it. The demonstration is only meaningful on `option restricted` or `--secpol=secure`.
-3. **`telem_t` may connect to `braked_t`, so the policy cannot tell the status path from the brake path.** Both paths are attached on one dispatch
-   handle, so one channel. What stops `telem_t` from voting is the same as before the policy: the device mode (0600, uid 1001, `telemd` is
-   uid 1002) and the vote protocol (an unbound opener's vote latches the EB). The `secpol` run shows the limit: `telem_t` at uid 1001 can open the
-   brake. Splitting the paths over two dispatch handles (two channels, `allow_attach braked_t /dev/rakshak/brake-status braked_status_t`) is a change
-   to the vital `braked`, so I did not make it; owner decision. The `telem_t` to `braked_t` rule is also unused today: `telemd` reads the shared memory, not the device.
+3. **`telem_t` has no connection to `braked_t` (owner decision after the first N5 run).** Both paths are attached on one dispatch handle, so one channel, and
+   the policy cannot tell the status path from the brake path: a `telem_t` rule would also have let a `telem_t` process at uid 1001 open the brake (the first
+   `secpol` run showed it; the only things in the way were the vote protocol and the device mode). So there is no rule: `telemd` reads braked's state from the
+   shared memory `/rakshak_brake_out` (it always did; no code in it opens `/dev/rakshak/*`), and nothing but `atp_t` can read `brake-status` either, the operator
+   included. The operator reads the state with `faultctl status` (also shared memory). The owner's wish to read it with `on -T telem_t -u 1002:1002 cat
+   /dev/rakshak/brake-status` cannot work with this decision (tested: "Operation not permitted") and is not documented as working. The file modes of the two devices
+   are still checked, as `atp_t` (`perm` run, `secpol` run), so the device-mode layer and the policy layer are shown separately.
 4. **The login type can start the Rakshak types.** `user_root_t` has `settypeid` for all six (the scripts need it), so a root login can start a process as
    `atp_t` and then connect. The policy stops processes that are not `atp_t`, not the operator. Moving the launch into SLM (`SLM:type`) with a launcher type that has
    `settypeid` and nothing else would narrow it; I did not.

@@ -44,7 +44,7 @@ ssh root@<ip> /data/rakshak/bin/stop.sh                # when done (stops slm fi
 Break something while it runs (as root on the target; `faultctl -h` lists the rest). The latch shows in the DMI; under SLM a killed process is started again by `slm`:
 
 ```sh
-/data/rakshak/bin/faultctl -w kill atp-b           # EB in the same frame; SLM starts atp-b again; the pilot's ACK at standstill releases the brake
+/data/rakshak/bin/faultctl -w kill atp-b           # EB within a frame (the latch is at most 1 frame after the kill, N5); SLM starts atp-b again; the pilot's ACK at standstill releases the brake
 /data/rakshak/bin/faultctl -w corrupt a            # MISMATCH, EB within 2 frames
 /data/rakshak/bin/faultctl -w stall atp-a 2        # TIMEOUT, EB within 2 frames
 /data/rakshak/bin/slmctl "listall -v"              # what slm manages: state and pid of every component
@@ -52,7 +52,20 @@ Break something while it runs (as root on the target; `faultctl -h` lists the re
 
 `scripts/start_dev.sh [scenario]` starts the same processes without SLM and `scripts/restart.sh` starts a killed one by hand; it is the fallback launch path.
 
-**Security policy (N5).** On a target built with `--secpol=secure` and the policy in `config/secpol/` (how: `docs/ARCHITECTURE.md`, N5) both launch paths start every process with its type (`on -T`, or the `SLM:type` element); `scripts/rk_secpol_build.sh` compiles the policy on the host, `scripts/run_scenarios.sh secpol` runs the demo: the same uid 1001 opens `/dev/rakshak/brake` as `atp_t` and is refused as any other type. Without a policy on the target the launchers leave the types out, so everything still runs on an image without one. With the policy, an operator shell cannot open or `stat` `/dev/rakshak/brake*` (`cat /dev/rakshak/brake-status` fails with "Operation not permitted"): read the status as `on -T telem_t -u 1002:1002 cat /dev/rakshak/brake-status`, or use the DMI.
+**Security policy (N5).** On a target built with `--secpol=secure` and the policy in `config/secpol/` both launch paths start every process with its type (`on -T`, or the `SLM:type` element); without a policy on the target the launchers leave the types out, so everything still runs on an image without one. The target is the image in `~/qnxvm-n5`.
+
+```
+source ~/qnx800/qnxsdp-env.sh
+scripts/rk_secpol_build.sh                     # compiles config/secpol/system.pol + rakshak.pol -> build/secpol/secpol.{bin,pol}
+cd ~/qnxvm-n5                                  # a directory with a copy of local/ (keeps the sshd host keys); its MAC differs from other VMs'
+LC_ALL=C mkqnximage --type=qemu --cpu=4 --ssh-ident=$HOME/.ssh/id_ed25519.pub --sshd-pregen=yes --macaddr=52:54:00:d8:ae:6a \
+    --secpol=secure --policy=$HOME/Hackathons/Rakshak/build/secpol/secpol.pol --clean
+./run_vm.sh                                    # headless qemu with the options of "mkqnximage --run"; then mkqnximage --getip, TARGET in .env
+```
+
+**Build with `LC_ALL=C`.** mkqnximage orders the pieces of the start-up script by file name with `~` meant to sort last; in a UTF-8 locale (`en_US.UTF-8`) it sorts first, `startup.sh` then runs before the policy is pushed and the image does not come up properly.
+
+`scripts/run_scenarios.sh secpol` runs the demo: the same uid 1001 opens `/dev/rakshak/brake` as `atp_t` and is refused as any other type. Under the policy only `atp_t` can connect to `braked` at all, so a shell, even root, cannot open or `stat` `/dev/rakshak/brake` or `/dev/rakshak/brake-status` (`cat` gives "Operation not permitted"), and `telemd` does not use them: it reads braked's state from the shared memory `/rakshak_brake_out`. To read the state as the operator use `faultctl status` (shared memory). `on -T telem_t -u 1002:1002 cat /dev/rakshak/brake-status` is refused too: `telem_t` has no connection to `braked_t` (N5 decision). `scripts/n5_dmi_check.sh` shows the DMI's data still flowing under the policy.
 
 The adhesion advisor (N2) runs as `advisord` in both launch paths. To see what it changes, run the slippery-rail SPAD without it (`NO_ADVISOR=1 scripts/start_dev.sh adhesion_ai`, K_safe stays 0.9) and with it (`scripts/start_dev.sh adhesion_ai`, or `start_slm.sh`); in the DMI the advisor badge shows K in use, the model's p and the age of its advice, and the observer graph draws the EBI at the lowered K with the EBI at 0.9 dotted. `faultctl kill advisord` shows the fallback: after 5 without advice the channels are back at 0.9.
 
@@ -248,7 +261,7 @@ to `/tmp/rakshak/logs/faults.csv`. `make host-test` also runs `host/tests/test_s
 |---|---|
 | M1 `spad` | PASS: IndS, WaS, SB at 2,026 / 2,236 / 2,278 m, stop 88.5 m before S2, no EB |
 | M2 `spad_sbfail` | PASS: EB at 2,414 m, stop 148.4 m before S2 |
-| M3 2oo2 fail-safe | Launched with `start_dev.sh` and the script restarting what it kills: PASS. Kill a channel: same frame (0 frames); stall or corrupt: within 2 frames (100 ms), every one of 40 injections at exactly 2, because `braked` evaluates frame K when K+1 appears (§10.2); kill `inputd`: 3 frames; kill `braked`: 1 frame (the plant's fail-safe EB). All 80 campaign injections were detected and all 80 were released again by the pilot's ACK. Under SLM (M6) the same campaign passes, with two rows judged by the owner's rule for kills that SLM masks, see below |
+| M3 2oo2 fail-safe | Launched with `start_dev.sh` and the script restarting what it kills: PASS. Kill a channel: same frame (0 frames in these runs; since N5 the bound is at most 1 frame, see `docs/RESULTS.md`); stall or corrupt: within 2 frames (100 ms), every one of 40 injections at exactly 2, because `braked` evaluates frame K when K+1 appears (§10.2); kill `inputd`: 3 frames; kill `braked`: 1 frame (the plant's fail-safe EB). All 80 campaign injections were detected and all 80 were released again by the pilot's ACK. Under SLM (M6) the same campaign passes, with two rows judged by the owner's rule for kills that SLM masks, see below |
 | M4 isolation | PASS: telemd killed, cpuhog at 49 (no latch), cpuhog at 51 on one channel (TIMEOUT, EB, auto-ACK, stops 24 m before S2) |
 | M5 `radio_loss` | PASS (after a simd fix, below) |
 | M6 DMI | manual check (by hand in a browser in M4; no script can judge it) |
@@ -265,7 +278,7 @@ command is applied; (3) the target's `sh` cannot use `|` in a `${var%%pattern}`,
 |---|---|
 | `slm` on the VM | from the SDP, runs unchanged; its libraries are already in the image |
 | SLM against `start_dev.sh` (`scripts/rk_launch_compare.sh`) | all 7 processes: identical priority, policy, uid, gid, runmask and abilities (the CONNECTION ability on `inputd` only); started in the order braked, simd, trackd, atp A, atp B, inputd, telemd. With N2 there are 8: `advisord` (uid 1002, 8 RR, CPU 0) is last, and the comparison was repeated and is identical |
-| Campaign under SLM, the script restarts nothing | `kill atp-a` and `kill atp-b`: 20 of 20 detected the same frame, 20 of 20 started again by SLM (new pid, alive), 20 of 20 released again by the pilot's ACK. Stall and corrupt: 40 of 40 within 2 frames, as before |
+| Campaign under SLM, the script restarts nothing | `kill atp-a` and `kill atp-b`: 20 of 20 detected in the same frame (before N5's bound of at most 1 frame), 20 of 20 started again by SLM (new pid, alive), 20 of 20 released again by the pilot's ACK. Stall and corrupt: 40 of 40 within 2 frames, as before |
 | Campaign under SLM, `kill inputd` and `kill braked` | **PASS**, "masked by SLM restart (~2 ms) — safety property verified", by the owner's rule (a spec correction of 12 Dec 2026), proved for each of the 20 injections from a trace of `braked`'s output and the frame ring (`faultctl trace`, tables in `docs/RESULTS.md`). `kill inputd`: 0 of 10 latched, in all 10 the frame sequence has no gap in k (every step 1, CRC good) and `braked` stayed in RUN with its latch counters unchanged; the longest interval between two frames was 104 ms (150 ms is the INPUT_LOST threshold). `kill braked`: in all 10 the new `braked` started EB_LATCHED / INIT with EB applied, stayed latched, and went to RUN only after the pilot's ACK counter went up (14 to 16 frames after the restart); none came up in RUN. The script-supervised campaign (all 80 latched within the bounds) is kept as run `campaign_script` |
 
 #### N1 results (VM, 13 Dec 2026; scenario `rear_end`; metres and km/h; the run is in `docs/RESULTS.md` and `docs/runs/rear_end/`)
