@@ -14,9 +14,10 @@ done
 echo "--- uid 1001 without a type (the operator's type user_root_t): open /dev/rakshak/brake"; on -u 1001:1001 $P /dev/rakshak/brake
 echo "--- uid 0 without a type: open /dev/rakshak/brake"; $P /dev/rakshak/brake
 echo "--- uid 1001 as sim_t, control: open /dev/null"; on -T sim_t -u 1001:1001 $P /dev/null
-echo "--- uid 1002 as telem_t: read /dev/rakshak/brake-status"; on -T telem_t -u 1002:1002 $P -r /dev/rakshak/brake-status
+echo "--- uid 1002 as telem_t: read /dev/rakshak/brake-status (telemd gets braked's state from shared memory, so telem_t has no connection to braked_t)"; on -T telem_t -u 1002:1002 $P -r /dev/rakshak/brake-status
 echo "--- uid 1002 as sim_t: read /dev/rakshak/brake-status"; on -T sim_t -u 1002:1002 $P -r /dev/rakshak/brake-status
-echo "--- uid 1001 as telem_t: open /dev/rakshak/brake (the policy lets telem_t connect to braked_t, one channel serves both paths; the file mode is the only limit)"
-on -T telem_t -u 1001:1001 $P /dev/rakshak/brake
-echo "--- braked afterwards (the real channels still vote, nothing latched)"; on -T telem_t -u 1002:1002 cat /dev/rakshak/brake-status
+echo "--- uid 1001 as telem_t: open /dev/rakshak/brake"; on -T telem_t -u 1001:1001 $P /dev/rakshak/brake
+echo "--- uid 1002 as atp_t, control for the file modes: brake (0600, owner 1001) and brake-status (0444)"
+on -T atp_t -u 1002:1002 $P /dev/rakshak/brake; on -T atp_t -u 1002:1002 $P -r /dev/rakshak/brake-status
+echo "--- braked afterwards (from its shared memory: the real channels still vote, nothing latched)"; $R/bin/faultctl status
 pidin -f an_ | grep -c "/atp" | sed 's/^/atp processes running: /'

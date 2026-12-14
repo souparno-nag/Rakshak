@@ -17,10 +17,9 @@ allow_attach braked_t /dev/rakshak/brake;
 allow_attach braked_t /dev/rakshak/brake-status;
 
 # 2. Who may connect to whom. The default is "nobody": a process may connect only to channels of type "default" and to the channels below.
-allow atp_t   braked_t : channel connect;   # only the ATP channels vote (open + devctl HELLO/VOTE on /dev/rakshak/brake)
-allow telem_t braked_t : channel connect;   # status reads. The same channel serves /dev/rakshak/brake-status and /dev/rakshak/brake,
-                                            # so what limits telem_t to the status path is the file mode: brake is 0600 uid 1001,
-                                            # telemd is uid 1002. (A separate channel per path needs a second dispatch in braked.)
+allow atp_t   braked_t : channel connect;   # only the ATP channels connect to braked: open + devctl HELLO/VOTE on /dev/rakshak/brake
+                                            # (brake-status is on the same channel, so nothing else reads it either: telemd takes
+                                            # braked's state from the shared memory /rakshak_brake_out; there is no telem_t rule on purpose)
 allow input_t atp_t    : channel connect;   # frame pulses (ConnectAttach + MsgSendPulse to the channel A and B)
 
 # 3. Abilities. What each type needs and nothing else, from the learning run on the open image (secpolgenerate) and checked by the

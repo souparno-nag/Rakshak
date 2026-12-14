@@ -17,12 +17,12 @@ import os
 import sys
 from collections import OrderedDict, defaultdict
 
-# Bounds from brief 4.1 (M3), set by the project owner: kill a channel -> same frame; stall or corrupt -> within 2 frames (100 ms);
+# Bounds from brief 4.1 (M3), set by the project owner: kill a channel -> at most 1 frame (N5, owner decision; was 0, see the note in RESULTS.md); stall or corrupt -> within 2 frames (100 ms);
 # kill inputd -> 3 frames; kill braked -> 1 frame (the plant's fail-safe). "Frames" are counted from the frame counter's value at the
 # injection (k_inj): the growth of the frame counter, or braked's tick counter / 5 when the frame counter stands still (inputd killed),
 # up to the latch. braked evaluates the vote for frame K only when frame K+1 has appeared (brief 10.2), so a fault that first affects
 # frame k_inj + 1 cannot be latched before k_inj + 2.
-BOUND = {"kill_channel": 0, "stall": 2, "corrupt": 2, "kill_inputd": 3, "kill_braked": 1}
+BOUND = {"kill_channel": 1, "stall": 2, "corrupt": 2, "kill_inputd": 3, "kill_braked": 1}
 
 
 def rows(path):
@@ -388,7 +388,7 @@ def exp_secpol(r):
                 return s
         return ""
     def refused(title):
-        return "REFUSED errno=1" in part(title)
+        return "REFUSED errno=1 (" in part(title)
     def opened(title):
         return ": ok" in part(title)
     atp = "uid 1001 as atp_t"
@@ -399,11 +399,14 @@ def exp_secpol(r):
     checks = [("uid 1001 as atp_t: the brake opens", opened(atp)),
               ("uid 1001 as sim_t, input_t, advisor_t, untyped, and uid 0 untyped: connect refused by the policy (EPERM)", all(refused(t) for t in others)),
               ("control: the same sim_t uid 1001 opens /dev/null", opened("uid 1001 as sim_t, control")),
-              ("telem_t uid 1002 reads brake-status; sim_t uid 1002 is refused", opened("uid 1002 as telem_t") and refused("uid 1002 as sim_t")),
-              ("the real channels are typed atp_t (2), braked is braked_t, and braked is still RUN with no channel lost",
-               types.count("atp_t") == 2 and "braked_t" in types and "state=RUN" in after and "chan_lost=0" in after and bool(n_atp) and n_atp[0].endswith(" 2"))]
+              ("no connection for telem_t or sim_t: uid 1002 reading brake-status and uid 1001 opening the brake are refused as telem_t, brake-status as sim_t (telemd uses the shared memory)",
+               refused("uid 1002 as telem_t") and refused("uid 1002 as sim_t") and refused("uid 1001 as telem_t")),
+              ("file modes still apply as atp_t: uid 1002 is refused the brake (EACCES, 13) and can read brake-status",
+               "REFUSED errno=13" in part("uid 1002 as atp_t") and "brake-status (read): ok" in part("uid 1002 as atp_t")),
+              ("the real channels are typed atp_t (2), braked is braked_t, and braked is still RUN with nothing latched or failed safe (from its shared memory)",
+               types.count("atp_t") == 2 and "braked_t" in types and "state=RUN" in after and "failsafe=0" in after and bool(n_atp) and n_atp[0].endswith(" 2"))]
     got = [("%s: %s" % (t.replace("uid ", "uid "), "refused" if refused(t) else ("opens" if opened(t) else "?"))) for t in [atp] + others]
-    lim = "telem_t uid 1001 %s (file mode is the only limit, see SAFETY_NOTES)" % ("opens" if opened("uid 1001 as telem_t") else "refused")
+    lim = "telem_t uid 1001 brake: %s; telem_t uid 1002 brake-status: %s" % ("opens" if opened("uid 1001 as telem_t") else "refused", "reads" if opened("uid 1002 as telem_t") else "refused")
     return ("only atp_t may connect to braked_t's channel for votes: the same uid 1001 is refused as any other type (and as root), the real channels run as atp_t and keep voting",
             checks, "; ".join(got) + "; " + lim)
 
@@ -704,7 +707,7 @@ def main():
       "It makes no claim about QNX timing and VM timings are not representative.\n")
     w("**Definitions.** *Frames to latch* = the growth of the frame counter between the injection and the frame braked was on when it latched "
       "(or the plant's fail-safe EB was seen), or braked's 10 ms tick counter divided by 5 when the frame counter stands still (inputd killed). "
-      "*Bounds* (brief 4.1, M3, as corrected by the project owner): kill a channel 0 (same frame), stall 2 and corrupt 2 (within 100 ms), kill inputd 3, kill braked (plant EB) 1. "
+      "*Bounds* (brief 4.1, M3, as corrected by the project owner): kill a channel at most 1 frame (N5), stall 2 and corrupt 2 (within 100 ms), kill inputd 3, kill braked (plant EB) 1. "
       "*Margin* = EOA minus the stopped front position, in metres.\n")
 
     w("## MVP rows (brief 4.1)\n")
@@ -830,6 +833,11 @@ def main():
       "braked evaluates the vote for frame K when frame K+1 appears (brief 10.2), so a fault that first affects frame k_inj + 1 cannot be noticed before "
       "k_inj + 2: one cycle after the first affected frame, two frames (100 ms) after the frame counter's value at the injection, which is what the table "
       "measures. The project owner set the bound to 2 frames on this basis (a correction of the specification); the measured counts are unchanged.")
+    w("- **Why the channel-kill bound is 1 frame (N5, owner decision; it was 0, \"same frame\").** `braked` notices a killed channel at once, in `io_close_ocb` "
+      "(CHANNEL_LOST), but the latch is logged against the frame counter, which changes every 50 ms, while `braked` ticks every 10 ms: a kill that lands in the last tick before a frame boundary is "
+      "latched in the next frame, and the table then shows 1. The reaction itself (a latch within one `braked` tick, `ticks` 0 or 1 in `faults.csv`) is not changed by the bound. "
+      "It was first seen on the secure image (one of 5 `kill atp-a`, `ticks` 1); the N=10 runs before the policy (M6) had `ticks` 1 as well (3 of 10 for `kill atp-a`) but all in the same frame. "
+      "The two images have not been measured identically (different N, different runs), so this is not a claim that the policy adds no latency or that it adds some.")
     w("- Since N2, `advisord` runs in every run except the two `adhesion_ai_*_off` ones. On dry rail with no braking its model gives p about 0.06, so the channels use K_safe 0.888 instead of 0.9 "
       "(`atp-a.csv`, column `k_safe`); the supervision limits are a little earlier than in the runs before N2, for example the EB of `spad_sbfail` came at 2,388 m instead of 2,414 m. All runs were repeated with it.")
     w("- The DMI row (brief 4.1, M6) is a manual check: no script can judge a browser page. See the M4 browser test in the README.")

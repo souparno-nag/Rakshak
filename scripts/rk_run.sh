@@ -67,12 +67,13 @@ fault_kill_braked) wait_sim $INJECT_T; $FC -w kill braked >$L/fault.out 2>&1; $R
 esac
 [ -f $L/fault.out ] && cat $L/fault.out
 
-if [ "$RUN" = perm ]; then   # no run to wait for: check who may open the brake device
+if [ "$RUN" = perm ]; then   # no run to wait for: check who may open the brake device. With a security policy only atp_t may connect to braked,
+                                # so the file modes (uid 1002 against uid 1001) are checked as atp_t: the policy layer is the secpol run's
     sleep 3
     {
-        echo "--- ls -l /dev/rakshak"; on $(rk_t telem_t) -u 1002:1002 ls -l /dev/rakshak 2>&1
-        echo "--- as uid 1002: cat /dev/rakshak/brake"; on $(rk_t telem_t) -u 1002:1002 cat /dev/rakshak/brake 2>&1; echo "exit=$?"
-        echo "--- as uid 1002: cat /dev/rakshak/brake-status"; on $(rk_t telem_t) -u 1002:1002 cat /dev/rakshak/brake-status 2>&1; echo "exit=$?"
+        echo "--- ls -l /dev/rakshak"; on $(rk_t atp_t) -u 1002:1002 ls -l /dev/rakshak 2>&1
+        echo "--- as uid 1002: cat /dev/rakshak/brake"; on $(rk_t atp_t) -u 1002:1002 cat /dev/rakshak/brake 2>&1; echo "exit=$?"
+        echo "--- as uid 1002: cat /dev/rakshak/brake-status"; on $(rk_t atp_t) -u 1002:1002 cat /dev/rakshak/brake-status 2>&1; echo "exit=$?"
         echo "--- as uid 1001 (the ATP user): open /dev/rakshak/brake"; on $(rk_t atp_t) -u 1001:1001 sh -c 'exec 3</dev/rakshak/brake && echo opened' 2>&1; echo "exit=$?"
     } >$L/perm.txt 2>&1
     cat $L/perm.txt
