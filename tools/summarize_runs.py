@@ -404,7 +404,7 @@ def exp_secpol(r):
               ("file modes still apply as atp_t: uid 1002 is refused the brake (EACCES, 13) and can read brake-status",
                "REFUSED errno=13" in part("uid 1002 as atp_t") and "brake-status (read): ok" in part("uid 1002 as atp_t")),
               ("the real channels are typed atp_t (2), braked is braked_t, and braked is still RUN with nothing latched or failed safe (from its shared memory)",
-               types.count("atp_t") == 2 and "braked_t" in types and "state=RUN" in after and "failsafe=0" in after and bool(n_atp) and n_atp[0].endswith(" 2"))]
+               types.count("atp_t") == 2 and "braked_t" in types and "state=RUN" in after and "CHANNEL_LOST=0" in after and "BAD_VOTE=0" in after and bool(n_atp) and n_atp[0].endswith(" 2"))]
     got = [("%s: %s" % (t.replace("uid ", "uid "), "refused" if refused(t) else ("opens" if opened(t) else "?"))) for t in [atp] + others]
     lim = "telem_t uid 1001 brake: %s; telem_t uid 1002 brake-status: %s" % ("opens" if opened("uid 1001 as telem_t") else "refused", "reads" if opened("uid 1002 as telem_t") else "refused")
     return ("only atp_t may connect to braked_t's channel for votes: the same uid 1001 is refused as any other type (and as root), the real channels run as atp_t and keep voting",

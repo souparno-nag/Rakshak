@@ -1,0 +1,17 @@
+# scripts/n5_dmi_check.sh on the secure image (policy id e846bbf5, no telem_t -> braked_t rule), 2026-12-14 01:21 to 01:24 (output as printed)
+=== run spad: scenario spad, no injection
+spad,standstill_at_target,165.5,2911.5,3000,88.5,97.2,1994.0,2236.1,2277.7,,0,0
+=== run spad done
+=== what the bridge client received during the run
+link events: 0s telemd=false, 4s telemd=true, 174s telemd=false
+seconds with ticks: 170, ticks/s median 20
+ticks that carried braked: 3383, braked states seen: EB_LATCHED,RUN, heartbeat 127 -> 17037
+last tick: t=165.49 front=2911 m, braked.state=RUN, max front seen 2911 m
+=== bridge log
+01:21:54.116 bridge: websocket listening on 0.0.0.0:7401, telemd at 172.31.1.191:7400
+01:21:56.763 bridge: dmi connected from 127.0.0.1 (1)
+01:22:01.137 bridge: telemd connected (172.31.1.191:7400)
+01:24:50.295 bridge: telemd connection ended: closed
+01:24:50.295 bridge: telemd link lost (172.31.1.191:7400)
+01:24:51.331 bridge: dmi disconnected (0)
+# (the last link event is the end of the run: stop.sh stops telemd)

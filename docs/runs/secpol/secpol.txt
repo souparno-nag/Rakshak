@@ -1,14 +1,14 @@
 --- policy
-policy id:e2acf64a (immutable)
+policy id:e846bbf5 (immutable)
 --- types of the running processes
- 2719767 data/rakshak/bin/braked                                                          braked_t         
- 2740248 data/rakshak/bin/simd                                                            sim_t            
- 2740249 data/rakshak/bin/trackd                                                          sim_t            
- 2773018 data/rakshak/bin/atp                                                             atp_t            
- 2773019 data/rakshak/bin/atp                                                             atp_t            
- 2773023 data/rakshak/bin/telemd                                                          telem_t          
- 2777120 data/rakshak/bin/advisord                                                        advisor_t        
- 2826262 data/rakshak/bin/inputd                                                          input_t          
+ 1974295 data/rakshak/bin/braked                                                          braked_t         
+ 1994776 data/rakshak/bin/simd                                                            sim_t            
+ 1994777 data/rakshak/bin/trackd                                                          sim_t            
+ 2027546 data/rakshak/bin/atp                                                             atp_t            
+ 2027547 data/rakshak/bin/atp                                                             atp_t            
+ 2027551 data/rakshak/bin/telemd                                                          telem_t          
+ 2031648 data/rakshak/bin/advisord                                                        advisor_t        
+ 2084886 data/rakshak/bin/inputd                                                          input_t          
 --- uid 1001 as atp_t (the type of the real channels): open /dev/rakshak/brake
 probe: uid 1001 open /dev/rakshak/brake (read/write): ok
 --- uid 1001 as sim_t: open /dev/rakshak/brake
@@ -23,12 +23,21 @@ probe: uid 1001 open /dev/rakshak/brake (read/write): REFUSED errno=1 (Operation
 probe: uid 0 open /dev/rakshak/brake (read/write): REFUSED errno=1 (Operation not permitted)
 --- uid 1001 as sim_t, control: open /dev/null
 probe: uid 1001 open /dev/null (read/write): ok
---- uid 1002 as telem_t: read /dev/rakshak/brake-status
-probe: uid 1002 open /dev/rakshak/brake-status (read): ok
+--- uid 1002 as telem_t: read /dev/rakshak/brake-status (telemd gets braked's state from shared memory, so telem_t has no connection to braked_t)
+probe: uid 1002 open /dev/rakshak/brake-status (read): REFUSED errno=1 (Operation not permitted)
 --- uid 1002 as sim_t: read /dev/rakshak/brake-status
 probe: uid 1002 open /dev/rakshak/brake-status (read): REFUSED errno=1 (Operation not permitted)
---- uid 1001 as telem_t: open /dev/rakshak/brake (the policy lets telem_t connect to braked_t, one channel serves both paths; the file mode is the only limit)
-probe: uid 1001 open /dev/rakshak/brake (read/write): ok
---- braked afterwards (the real channels still vote, nothing latched)
-state=RUN applied=NONE reason=- k=139 mismatch=0 timeout=0 chan_lost=0 input_lost=0
+--- uid 1001 as telem_t: open /dev/rakshak/brake
+probe: uid 1001 open /dev/rakshak/brake (read/write): REFUSED errno=1 (Operation not permitted)
+--- uid 1002 as atp_t, control for the file modes: brake (0600, owner 1001) and brake-status (0444)
+probe: uid 1002 open /dev/rakshak/brake (read/write): REFUSED errno=13 (Permission denied)
+probe: uid 1002 open /dev/rakshak/brake-status (read): ok
+--- braked afterwards (from its shared memory: the real channels still vote, nothing latched)
+braked: state=RUN applied=NONE reason=- heartbeat=735 last_eval_k=139 latest_k=140
+latches by reason: INIT=0 MISMATCH=0 TIMEOUT=0 CHANNEL_LOST=0 INPUT_LOST=0 BAD_VOTE=0
+events (oldest first):
+  mono=73.609 s k=0 reason=INIT channel=-1
+  mono=73.921 s k=0 reason=- channel=0
+  mono=73.922 s k=0 reason=- channel=1
+  mono=76.329 s k=48 reason=- channel=-1
 atp processes running: 2

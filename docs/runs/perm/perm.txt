@@ -1,7 +1,7 @@
 --- ls -l /dev/rakshak
 total 0
-crw-------  1 user1 user1 0,   1 2026-12-12 12:31 brake
-cr--r--r--  1 user1 user1 0,   1 2026-12-12 12:31 brake-status
+crw-------  1 user1 user1 0,   1 2026-12-14 01:21 brake
+cr--r--r--  1 user1 user1 0,   1 2026-12-14 01:21 brake-status
 --- as uid 1002: cat /dev/rakshak/brake
 cat: /dev/rakshak/brake: Permission denied
 exit=1
