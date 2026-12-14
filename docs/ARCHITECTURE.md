@@ -373,6 +373,6 @@ secure image was built from the two files and is what the regression ran on.
   **Whether the policy adds latency is not measured**: the pre-policy campaigns (M6, N=10) and these were not measured identically, and a difference of one 10 ms tick is within
   what the frame boundary does. I make no claim either way.
 - Two things that went wrong on the way: (1) the first campaign on this image said `SLM restarts a killed channel: 0 / 10` because `rk_campaign.sh` checked liveness with `kill -0`,
-  which the policy refuses the operator; SLM had restarted everything (its slog2 shows the new pids), the check now uses `pidin -p`. (2) A rule I wrote down in the first
+  which the policy refuses the operator; SLM had restarted everything (its slog2 shows the new pids), the check now uses `pidin -p`. (2) A sentence I wrote in the first
   version of this section ("the latency looks unchanged") was a guess; it is gone.
 - The campaign table in `docs/RESULTS.md` is now the N=10 run on the secure image; the earlier M6 N=10 table on the old image is in the git history.
