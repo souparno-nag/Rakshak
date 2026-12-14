@@ -359,16 +359,20 @@ secure image was built from the two files and is what the regression ran on.
 10. **Not used:** `secpol_resmgr_attach` and `mount_point` rules (braked uses plain `resmgr_attach`, whose paths the policy controls with `allow_attach`), custom
     permission classes, `secpollaunch`, named ranges.
 
-**N5 regression on the secure image (`--secpol=secure`, 172.31.1.191), results as they came out** (`docs/RESULTS.md`, `docs/runs/`):
+**N5 regression on the secure image (`--secpol=secure`, policy id e846bbf5, 172.31.1.191), results as they came out** (`docs/RESULTS.md`, `docs/runs/`):
 
-- `spad`: PASS (stop 2,916.3 m, margin 83.7 m; before the policy 2,911.5 m). `rear_end`: PASS (stop 6,223.0 m, the same as in N1). The `secpol` demo: PASS.
+- `spad`: PASS (stop 2,916.3 m, margin 83.7 m). `rear_end`: PASS (stop 6,223.0 m, the same as in N1). `secpol` and `perm`: PASS. The DMI check (`scripts/n5_dmi_check.sh`,
+  `docs/runs/n5_dmi/dmi_check.txt`): a bridge client connected for the whole `spad` run received 20 ticks/s for 170 s with `braked` taken from the shared memory (EB_LATCHED, then RUN,
+  heartbeat advancing), and the train stopped at 2,911.5 m. So telemetry works without `telem_t` being able to connect to `braked_t`.
 - `rk_launch_compare.sh`: identical priority, policy, uid, gid, runmask and abilities for all 8 processes under `start_dev.sh` and under SLM, same start order.
-- Fault campaign, N=5, under SLM: all 40 injections were released again (40 / 40) and all 20 kills were restarted by SLM; the 30 injections that latch (kill atp-a/b, stall, corrupt) all latched; `kill inputd` and `kill braked` were restarted before any latch (masked, judged by the owner's M6 rule: PASS). Stall, corrupt, `kill atp-b`, `kill inputd` and `kill braked` rows PASS with the unchanged rules.
-  **`kill atp-a` is FAIL against the unchanged bound of 0 frames: 4 of 5 latched in the same frame, 1 of 5 after 1 frame** (injection 5: `ticks=1`, the latch came one
-  10 ms `braked` tick after the kill and that tick fell across a 50 ms frame boundary). The earlier pre-policy campaigns (N=10, and the first N=5 run of this image, whose
-  `kill atp-a` row was 0 for all) show `ticks` of 0 or 1 too, so the latency in ms looks unchanged, but I have not shown that the policy does not add to it, and I did not change the bound or re-run until it passed.
-  Owner decision: whether the bound is "same frame" or "within one `braked` tick", and whether to repeat the campaign with N=10 or 20 for a better sample.
-- The first campaign on this image reported `SLM restarts a killed channel: 0 / 10` (M7 FAIL). Cause: `rk_campaign.sh` checked that a restarted process is alive with `kill -0`, which the policy
-  refuses the operator (signal 0 is not in the login type's `signal:` list; `kill -0` on a non-root typed process gives "Operation not permitted"). SLM's own log showed a new pid after every
-  kill. The check now uses `pidin -p <pid>`; the campaign was then repeated in full and the M7 row is PASS (10 / 10). The replaced run is not kept.
-- The campaign table in `docs/RESULTS.md` is now the N=5 run on the secure image; the N=10 table from M6 is in the git history (the `script`-supervised N=10 table is still there).
+- Fault campaign, N=10, under SLM, on this image: all 8 rows PASS. 80 / 80 injections released again; 20 / 20 kills restarted by SLM; stall and corrupt always at 2 frames;
+  `kill inputd` and `kill braked` restarted before any latch (masked; the owner's M6 rule).
+- **The channel-kill bound is now at most 1 frame** (owner decision; `tools/summarize_runs.py:BOUND`, note in `docs/RESULTS.md`). In this N=10 run `kill atp-a` and `kill atp-b` latched
+  in the same frame every time (max 0), so the new allowance was not used. It was needed once before, in the first N=5 run on the previous build of this image (policy id e2acf64a,
+  with a `telem_t` rule): 1 of 5 `kill atp-a` latched after 1 frame (`ticks` 1) and was FAIL under the old bound of 0; that run was replaced and is only in the git history.
+  **Whether the policy adds latency is not measured**: the pre-policy campaigns (M6, N=10) and these were not measured identically, and a difference of one 10 ms tick is within
+  what the frame boundary does. I make no claim either way.
+- Two things that went wrong on the way: (1) the first campaign on this image said `SLM restarts a killed channel: 0 / 10` because `rk_campaign.sh` checked liveness with `kill -0`,
+  which the policy refuses the operator; SLM had restarted everything (its slog2 shows the new pids), the check now uses `pidin -p`. (2) A rule I wrote down in the first
+  version of this section ("the latency looks unchanged") was a guess; it is gone.
+- The campaign table in `docs/RESULTS.md` is now the N=10 run on the secure image; the earlier M6 N=10 table on the old image is in the git history.

@@ -1,68 +1,120 @@
-18:50:06.657                   slm.19525655                  low      0  slm: Component 'braked': Spawned process with pid 19533849
-18:50:06.759                   slm.19525655                  low      0  slm: Component 'simd': Spawned process with pid 19542042
-18:50:06.760                   slm.19525655                  low      0  slm: Component 'trackd': Spawned process with pid 19542043
-18:50:06.863                   slm.19525655                  low      0  slm: Component 'atp-a': Spawned process with pid 19546140
-18:50:06.866                   slm.19525655                  low      0  slm: Component 'atp-b': Spawned process with pid 19550237
-18:50:06.866                   slm.19525655                  low      0  slm: Component 'inputd': Spawned process with pid 19554334
-18:50:06.867                   slm.19525655                  low      0  slm: Component 'telemd': Spawned process with pid 19558431
-18:50:06.869                   slm.19525655                  low      0  slm: Component 'advisord': Spawned process with pid 19558432
-18:50:13.903                   slm.19525655                 high*     0  slm: Component 'atp-a' (pid 19546140) terminated by uncaught signal 9
-18:50:13.903                   slm.19525655                  low      0  slm: Component 'atp-a': repair restart
-18:50:13.904                   slm.19525655                  low      0  slm: Component 'atp-a': Spawned process with pid 19664920
-18:50:18.964                   slm.19525655                 high      0  slm: Component 'atp-a' (pid 19664920) terminated by uncaught signal 9
-18:50:18.965                   slm.19525655                  low      0  slm: Component 'atp-a': repair restart
-18:50:18.966                   slm.19525655                  low      0  slm: Component 'atp-a': Spawned process with pid 19890200
-18:50:22.024                   slm.19525655                 high      0  slm: Component 'atp-a' (pid 19890200) terminated by uncaught signal 9
-18:50:22.024                   slm.19525655                  low      0  slm: Component 'atp-a': repair restart
-18:50:22.025                   slm.19525655                  low      0  slm: Component 'atp-a': Spawned process with pid 20058136
-18:50:28.090                   slm.19525655                 high      0  slm: Component 'atp-a' (pid 20058136) terminated by uncaught signal 9
-18:50:28.091                   slm.19525655                  low      0  slm: Component 'atp-a': repair restart
-18:50:28.091                   slm.19525655                  low      0  slm: Component 'atp-a': Spawned process with pid 20312088
-18:50:34.170                   slm.19525655                 high      0  slm: Component 'atp-a' (pid 20312088) terminated by uncaught signal 9
-18:50:34.170                   slm.19525655                  low      0  slm: Component 'atp-a': repair restart
-18:50:34.171                   slm.19525655                  low      0  slm: Component 'atp-a': Spawned process with pid 20566040
-18:50:40.240                   slm.19525655                 high      0  slm: Component 'atp-b' (pid 19550237) terminated by uncaught signal 9
-18:50:40.240                   slm.19525655                  low      0  slm: Component 'atp-b': repair restart
-18:50:40.242                   slm.19525655                  low      0  slm: Component 'atp-b': Spawned process with pid 20832284
-18:50:46.309                   slm.19525655                 high      0  slm: Component 'atp-b' (pid 20832284) terminated by uncaught signal 9
-18:50:46.310                   slm.19525655                  low      0  slm: Component 'atp-b': repair restart
-18:50:46.311                   slm.19525655                  low      0  slm: Component 'atp-b': Spawned process with pid 21086236
-18:50:52.371                   slm.19525655                 high      0  slm: Component 'atp-b' (pid 21086236) terminated by uncaught signal 9
-18:50:52.371                   slm.19525655                  low      0  slm: Component 'atp-b': repair restart
-18:50:52.372                   slm.19525655                  low      0  slm: Component 'atp-b': Spawned process with pid 21340188
-18:50:58.437                   slm.19525655                 high      0  slm: Component 'atp-b' (pid 21340188) terminated by uncaught signal 9
-18:50:58.437                   slm.19525655                  low      0  slm: Component 'atp-b': repair restart
-18:50:58.438                   slm.19525655                  low      0  slm: Component 'atp-b': Spawned process with pid 21594140
-18:51:03.506                   slm.19525655                 high      0  slm: Component 'atp-b' (pid 21594140) terminated by uncaught signal 9
-18:51:03.506                   slm.19525655                  low      0  slm: Component 'atp-b': repair restart
-18:51:03.507                   slm.19525655                  low      0  slm: Component 'atp-b': Spawned process with pid 21819420
-18:52:22.081                   slm.19525655                 high      0  slm: Component 'inputd' (pid 19554334) terminated by uncaught signal 9
-18:52:22.082                   slm.19525655                  low      0  slm: Component 'inputd': repair restart
-18:52:22.083                   slm.19525655                  low      0  slm: Component 'inputd': Spawned process with pid 24338462
-18:52:25.116                   slm.19525655                 high      0  slm: Component 'inputd' (pid 24338462) terminated by uncaught signal 9
-18:52:25.117                   slm.19525655                  low      0  slm: Component 'inputd': repair restart
-18:52:25.118                   slm.19525655                  low      0  slm: Component 'inputd': Spawned process with pid 24465438
-18:52:28.155                   slm.19525655                 high      0  slm: Component 'inputd' (pid 24465438) terminated by uncaught signal 9
-18:52:28.156                   slm.19525655                  low      0  slm: Component 'inputd': repair restart
-18:52:28.156                   slm.19525655                  low      0  slm: Component 'inputd': Spawned process with pid 24592414
-18:52:31.182                   slm.19525655                 high      0  slm: Component 'inputd' (pid 24592414) terminated by uncaught signal 9
-18:52:31.182                   slm.19525655                  low      0  slm: Component 'inputd': repair restart
-18:52:31.183                   slm.19525655                  low      0  slm: Component 'inputd': Spawned process with pid 24719390
-18:52:34.223                   slm.19525655                 high      0  slm: Component 'inputd' (pid 24719390) terminated by uncaught signal 9
-18:52:34.223                   slm.19525655                  low      0  slm: Component 'inputd': repair restart
-18:52:34.224                   slm.19525655                  low      0  slm: Component 'inputd': Spawned process with pid 24846366
-18:52:37.258                   slm.19525655                 high      0  slm: Component 'braked' (pid 19533849) terminated by uncaught signal 9
-18:52:37.259                   slm.19525655                  low      0  slm: Component 'braked': repair restart
-18:52:37.259                   slm.19525655                  low      0  slm: Component 'braked': Spawned process with pid 24985625
-18:52:40.292                   slm.19525655                 high      0  slm: Component 'braked' (pid 24985625) terminated by uncaught signal 9
-18:52:40.292                   slm.19525655                  low      0  slm: Component 'braked': repair restart
-18:52:40.292                   slm.19525655                  low      0  slm: Component 'braked': Spawned process with pid 25112601
-18:52:43.328                   slm.19525655                 high      0  slm: Component 'braked' (pid 25112601) terminated by uncaught signal 9
-18:52:43.328                   slm.19525655                  low      0  slm: Component 'braked': repair restart
-18:52:43.329                   slm.19525655                  low      0  slm: Component 'braked': Spawned process with pid 25239577
-18:52:46.367                   slm.19525655                 high      0  slm: Component 'braked' (pid 25239577) terminated by uncaught signal 9
-18:52:46.367                   slm.19525655                  low      0  slm: Component 'braked': repair restart
-18:52:46.368                   slm.19525655                  low      0  slm: Component 'braked': Spawned process with pid 25366553
-18:52:49.402                   slm.19525655                 high      0  slm: Component 'braked' (pid 25366553) terminated by uncaught signal 9
-18:52:49.403                   slm.19525655                  low      0  slm: Component 'braked': repair restart
-18:52:49.403                   slm.19525655                  low      0  slm: Component 'braked': Spawned process with pid 25493529
+01:32:05.432                   slm.12689431                 high*     0  slm: Component 'atp-a' (pid 12705820) terminated by uncaught signal 9
+01:32:05.432                   slm.12689431                  low      0  slm: Component 'atp-a': repair restart
+01:32:05.433                   slm.12689431                  low      0  slm: Component 'atp-a': Spawned process with pid 12820504
+01:32:10.521                   slm.12689431                 high      0  slm: Component 'atp-a' (pid 12820504) terminated by uncaught signal 9
+01:32:10.521                   slm.12689431                  low      0  slm: Component 'atp-a': repair restart
+01:32:10.522                   slm.12689431                  low      0  slm: Component 'atp-a': Spawned process with pid 13045784
+01:32:16.633                   slm.12689431                 high      0  slm: Component 'atp-a' (pid 13045784) terminated by uncaught signal 9
+01:32:16.634                   slm.12689431                  low      0  slm: Component 'atp-a': repair restart
+01:32:16.635                   slm.12689431                  low      0  slm: Component 'atp-a': Spawned process with pid 13299736
+01:32:22.741                   slm.12689431                 high      0  slm: Component 'atp-a' (pid 13299736) terminated by uncaught signal 9
+01:32:22.741                   slm.12689431                  low      0  slm: Component 'atp-a': repair restart
+01:32:22.743                   slm.12689431                  low      0  slm: Component 'atp-a': Spawned process with pid 13553688
+01:32:28.845                   slm.12689431                 high      0  slm: Component 'atp-a' (pid 13553688) terminated by uncaught signal 9
+01:32:28.846                   slm.12689431                  low      0  slm: Component 'atp-a': repair restart
+01:32:28.847                   slm.12689431                  low      0  slm: Component 'atp-a': Spawned process with pid 13807640
+01:32:34.936                   slm.12689431                 high      0  slm: Component 'atp-a' (pid 13807640) terminated by uncaught signal 9
+01:32:34.937                   slm.12689431                  low      0  slm: Component 'atp-a': repair restart
+01:32:34.938                   slm.12689431                  low      0  slm: Component 'atp-a': Spawned process with pid 14061592
+01:32:40.033                   slm.12689431                 high      0  slm: Component 'atp-a' (pid 14061592) terminated by uncaught signal 9
+01:32:40.033                   slm.12689431                  low      0  slm: Component 'atp-a': repair restart
+01:32:40.035                   slm.12689431                  low      0  slm: Component 'atp-a': Spawned process with pid 14286872
+01:32:43.081                   slm.12689431                 high      0  slm: Component 'atp-a' (pid 14286872) terminated by uncaught signal 9
+01:32:43.081                   slm.12689431                  low      0  slm: Component 'atp-a': repair restart
+01:32:43.081                   slm.12689431                  low      0  slm: Component 'atp-a': Spawned process with pid 14454808
+01:32:46.133                   slm.12689431                 high      0  slm: Component 'atp-a' (pid 14454808) terminated by uncaught signal 9
+01:32:46.134                   slm.12689431                  low      0  slm: Component 'atp-a': repair restart
+01:32:46.135                   slm.12689431                  low      0  slm: Component 'atp-a': Spawned process with pid 14622744
+01:32:49.187                   slm.12689431                 high      0  slm: Component 'atp-a' (pid 14622744) terminated by uncaught signal 9
+01:32:49.187                   slm.12689431                  low      0  slm: Component 'atp-a': repair restart
+01:32:49.189                   slm.12689431                  low      0  slm: Component 'atp-a': Spawned process with pid 14790680
+01:32:52.240                   slm.12689431                 high      0  slm: Component 'atp-b' (pid 12705821) terminated by uncaught signal 9
+01:32:52.240                   slm.12689431                  low      0  slm: Component 'atp-b': repair restart
+01:32:52.241                   slm.12689431                  low      0  slm: Component 'atp-b': Spawned process with pid 14970908
+01:32:55.288                   slm.12689431                 high      0  slm: Component 'atp-b' (pid 14970908) terminated by uncaught signal 9
+01:32:55.288                   slm.12689431                  low      0  slm: Component 'atp-b': repair restart
+01:32:55.288                   slm.12689431                  low      0  slm: Component 'atp-b': Spawned process with pid 15138844
+01:32:58.338                   slm.12689431                 high      0  slm: Component 'atp-b' (pid 15138844) terminated by uncaught signal 9
+01:32:58.338                   slm.12689431                  low      0  slm: Component 'atp-b': repair restart
+01:32:58.339                   slm.12689431                  low      0  slm: Component 'atp-b': Spawned process with pid 15306780
+01:33:01.377                   slm.12689431                 high      0  slm: Component 'atp-b' (pid 15306780) terminated by uncaught signal 9
+01:33:01.377                   slm.12689431                  low      0  slm: Component 'atp-b': repair restart
+01:33:01.378                   slm.12689431                  low      0  slm: Component 'atp-b': Spawned process with pid 15474716
+01:33:04.436                   slm.12689431                 high      0  slm: Component 'atp-b' (pid 15474716) terminated by uncaught signal 9
+01:33:04.436                   slm.12689431                  low      0  slm: Component 'atp-b': repair restart
+01:33:04.437                   slm.12689431                  low      0  slm: Component 'atp-b': Spawned process with pid 15642652
+01:33:07.478                   slm.12689431                 high      0  slm: Component 'atp-b' (pid 15642652) terminated by uncaught signal 9
+01:33:07.479                   slm.12689431                  low      0  slm: Component 'atp-b': repair restart
+01:33:07.479                   slm.12689431                  low      0  slm: Component 'atp-b': Spawned process with pid 15810588
+01:33:10.532                   slm.12689431                 high      0  slm: Component 'atp-b' (pid 15810588) terminated by uncaught signal 9
+01:33:10.533                   slm.12689431                  low      0  slm: Component 'atp-b': repair restart
+01:33:10.534                   slm.12689431                  low      0  slm: Component 'atp-b': Spawned process with pid 15978524
+01:33:16.628                   slm.12689431                 high      0  slm: Component 'atp-b' (pid 15978524) terminated by uncaught signal 9
+01:33:16.629                   slm.12689431                  low      0  slm: Component 'atp-b': repair restart
+01:33:16.630                   slm.12689431                  low      0  slm: Component 'atp-b': Spawned process with pid 16232476
+01:33:22.711                   slm.12689431                 high      0  slm: Component 'atp-b' (pid 16232476) terminated by uncaught signal 9
+01:33:22.711                   slm.12689431                  low      0  slm: Component 'atp-b': repair restart
+01:33:22.712                   slm.12689431                  low      0  slm: Component 'atp-b': Spawned process with pid 16486428
+01:33:28.797                   slm.12689431                 high      0  slm: Component 'atp-b' (pid 16486428) terminated by uncaught signal 9
+01:33:28.797                   slm.12689431                  low      0  slm: Component 'atp-b': repair restart
+01:33:28.798                   slm.12689431                  low      0  slm: Component 'atp-b': Spawned process with pid 16740380
+01:36:05.538                   slm.12689431                 high      0  slm: Component 'inputd' (pid 12705822) terminated by uncaught signal 9
+01:36:05.538                   slm.12689431                  low      0  slm: Component 'inputd': repair restart
+01:36:05.539                   slm.12689431                  low      0  slm: Component 'inputd': Spawned process with pid 21602334
+01:36:08.577                   slm.12689431                 high      0  slm: Component 'inputd' (pid 21602334) terminated by uncaught signal 9
+01:36:08.577                   slm.12689431                  low      0  slm: Component 'inputd': repair restart
+01:36:08.578                   slm.12689431                  low      0  slm: Component 'inputd': Spawned process with pid 21729310
+01:36:11.630                   slm.12689431                 high      0  slm: Component 'inputd' (pid 21729310) terminated by uncaught signal 9
+01:36:11.631                   slm.12689431                  low      0  slm: Component 'inputd': repair restart
+01:36:11.631                   slm.12689431                  low      0  slm: Component 'inputd': Spawned process with pid 21856286
+01:36:14.687                   slm.12689431                 high      0  slm: Component 'inputd' (pid 21856286) terminated by uncaught signal 9
+01:36:14.688                   slm.12689431                  low      0  slm: Component 'inputd': repair restart
+01:36:14.689                   slm.12689431                  low      0  slm: Component 'inputd': Spawned process with pid 21983262
+01:36:17.736                   slm.12689431                 high      0  slm: Component 'inputd' (pid 21983262) terminated by uncaught signal 9
+01:36:17.736                   slm.12689431                  low      0  slm: Component 'inputd': repair restart
+01:36:17.738                   slm.12689431                  low      0  slm: Component 'inputd': Spawned process with pid 22110238
+01:36:20.785                   slm.12689431                 high      0  slm: Component 'inputd' (pid 22110238) terminated by uncaught signal 9
+01:36:20.785                   slm.12689431                  low      0  slm: Component 'inputd': repair restart
+01:36:20.786                   slm.12689431                  low      0  slm: Component 'inputd': Spawned process with pid 22237214
+01:36:23.838                   slm.12689431                 high      0  slm: Component 'inputd' (pid 22237214) terminated by uncaught signal 9
+01:36:23.838                   slm.12689431                  low      0  slm: Component 'inputd': repair restart
+01:36:23.839                   slm.12689431                  low      0  slm: Component 'inputd': Spawned process with pid 22364190
+01:36:26.891                   slm.12689431                 high      0  slm: Component 'inputd' (pid 22364190) terminated by uncaught signal 9
+01:36:26.891                   slm.12689431                  low      0  slm: Component 'inputd': repair restart
+01:36:26.892                   slm.12689431                  low      0  slm: Component 'inputd': Spawned process with pid 22491166
+01:36:29.942                   slm.12689431                 high      0  slm: Component 'inputd' (pid 22491166) terminated by uncaught signal 9
+01:36:29.943                   slm.12689431                  low      0  slm: Component 'inputd': repair restart
+01:36:29.943                   slm.12689431                  low      0  slm: Component 'inputd': Spawned process with pid 22618142
+01:36:32.997                   slm.12689431                 high      0  slm: Component 'inputd' (pid 22618142) terminated by uncaught signal 9
+01:36:32.997                   slm.12689431                  low      0  slm: Component 'inputd': repair restart
+01:36:32.999                   slm.12689431                  low      0  slm: Component 'inputd': Spawned process with pid 22745118
+01:36:36.050                   slm.12689431                 high      0  slm: Component 'braked' (pid 12697625) terminated by uncaught signal 9
+01:36:36.050                   slm.12689431                  low      0  slm: Component 'braked': repair restart
+01:36:36.052                   slm.12689431                  low      0  slm: Component 'braked': Spawned process with pid 22884377
+01:36:39.098                   slm.12689431                 high      0  slm: Component 'braked' (pid 22884377) terminated by uncaught signal 9
+01:36:39.098                   slm.12689431                  low      0  slm: Component 'braked': repair restart
+01:36:39.099                   slm.12689431                  low      0  slm: Component 'braked': Spawned process with pid 23011353
+01:36:42.146                   slm.12689431                 high      0  slm: Component 'braked' (pid 23011353) terminated by uncaught signal 9
+01:36:42.146                   slm.12689431                  low      0  slm: Component 'braked': repair restart
+01:36:42.147                   slm.12689431                  low      0  slm: Component 'braked': Spawned process with pid 23138329
+01:36:45.196                   slm.12689431                 high      0  slm: Component 'braked' (pid 23138329) terminated by uncaught signal 9
+01:36:45.196                   slm.12689431                  low      0  slm: Component 'braked': repair restart
+01:36:45.197                   slm.12689431                  low      0  slm: Component 'braked': Spawned process with pid 23265305
+01:36:48.247                   slm.12689431                 high      0  slm: Component 'braked' (pid 23265305) terminated by uncaught signal 9
+01:36:48.247                   slm.12689431                  low      0  slm: Component 'braked': repair restart
+01:36:48.248                   slm.12689431                  low      0  slm: Component 'braked': Spawned process with pid 23392281
+01:36:51.302                   slm.12689431                 high      0  slm: Component 'braked' (pid 23392281) terminated by uncaught signal 9
+01:36:51.302                   slm.12689431                  low      0  slm: Component 'braked': repair restart
+01:36:51.303                   slm.12689431                  low      0  slm: Component 'braked': Spawned process with pid 23519257
+01:36:54.363                   slm.12689431                 high      0  slm: Component 'braked' (pid 23519257) terminated by uncaught signal 9
+01:36:54.363                   slm.12689431                  low      0  slm: Component 'braked': repair restart
+01:36:54.364                   slm.12689431                  low      0  slm: Component 'braked': Spawned process with pid 23646233
+01:36:57.416                   slm.12689431                 high      0  slm: Component 'braked' (pid 23646233) terminated by uncaught signal 9
+01:36:57.416                   slm.12689431                  low      0  slm: Component 'braked': repair restart
+01:36:57.416                   slm.12689431                  low      0  slm: Component 'braked': Spawned process with pid 23773209
+01:37:00.463                   slm.12689431                 high      0  slm: Component 'braked' (pid 23773209) terminated by uncaught signal 9
+01:37:00.463                   slm.12689431                  low      0  slm: Component 'braked': repair restart
+01:37:00.464                   slm.12689431                  low      0  slm: Component 'braked': Spawned process with pid 23900185
+01:37:03.514                   slm.12689431                 high      0  slm: Component 'braked' (pid 23900185) terminated by uncaught signal 9
+01:37:03.514                   slm.12689431                  low      0  slm: Component 'braked': repair restart
+01:37:03.515                   slm.12689431                  low      0  slm: Component 'braked': Spawned process with pid 24027161
