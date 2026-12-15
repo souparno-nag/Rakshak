@@ -1,0 +1,8 @@
+{
+  "name": "rakshak-record",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Records the DMI demo takes (Playwright, headless Chromium) with an events log taken from the real telemetry; captions and the terminal clip",
+  "dependencies": { "playwright": "^1.49.0", "ws": "^8.18.0" }
+}
